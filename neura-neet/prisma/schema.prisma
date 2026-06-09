@@ -1,0 +1,501 @@
+// ============================================
+// NEET PLATFORM — FINAL PRISMA SCHEMA
+// Run: npx prisma db push
+// ============================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  // Use Neon's pooled connection to prevent cold starts
+  // In your .env: DATABASE_URL should use pooled endpoint
+  // e.g. postgresql://user:pass@ep-xxx.pooler.us-east-2.aws.neon.tech/neondb?pgbouncer=true&connection_limit=1
+}
+
+// ─────────────────────────────────────────────
+// USERS & AUTH
+// ─────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  password  String
+  role      Role     @default(STUDENT)
+  phone     String?
+  image     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  instituteId  String?
+  institute    Institute?     @relation(fields: [instituteId], references: [id])
+  subscription Subscription?
+  attempts     TestAttempt[]
+  chats        ChatMessage[]
+  sessions     StudySession[]
+  progress     Progress[]
+  mistakes     MistakeEntry[]
+  streak       StudyStreak?
+  notifications Notification[]
+  activeDevices  ActiveDevice[]
+
+  @@index([email])
+  @@index([instituteId])
+}
+
+enum Role {
+  STUDENT
+  INSTITUTE_ADMIN
+  SUPER_ADMIN
+}
+
+// ─────────────────────────────────────────────
+// INSTITUTES
+// ─────────────────────────────────────────────
+
+model Institute {
+  id           String        @id @default(cuid())
+  name         String
+  email        String        @unique
+  phone        String?
+  city         String?
+  logo         String?
+  plan         InstitutePlan @default(STARTER)
+  maxStudents  Int           @default(50)
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  users        User[]
+  batches      Batch[]
+  subscription Subscription?
+}
+
+enum InstitutePlan {
+  STARTER // 9999/month — 50 students
+  PRO     // 29999/month — unlimited + white label
+}
+
+model Batch {
+  id          String    @id @default(cuid())
+  name        String
+  instituteId String
+  institute   Institute @relation(fields: [instituteId], references: [id])
+  createdAt   DateTime  @default(now())
+
+  assignments TestAssignment[]
+}
+
+// ─────────────────────────────────────────────
+// SUBSCRIPTIONS
+// ─────────────────────────────────────────────
+
+model Subscription {
+  id          String    @id @default(cuid())
+  plan        Plan
+  status      SubStatus @default(ACTIVE)
+  startDate   DateTime  @default(now())
+  endDate     DateTime
+  amount      Int       // paise
+  createdAt   DateTime  @default(now())
+
+  userId      String?   @unique
+  user        User?     @relation(fields: [userId], references: [id])
+  instituteId String?   @unique
+  institute   Institute? @relation(fields: [instituteId], references: [id])
+}
+
+enum Plan {
+  FREE
+  STUDENT_PRO
+  STUDENT_ANNUAL
+  INSTITUTE_STARTER
+  INSTITUTE_PRO
+}
+
+enum SubStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+// ─────────────────────────────────────────────
+// CONTENT — ALL PRE-GENERATED ON LAPTOP
+// ─────────────────────────────────────────────
+
+model Chapter {
+  id        String   @id   // e.g. "bio_01"
+  name      String
+  subject   Subject
+  unit      String
+  classNum  Int           // 11 or 12
+  priority  Int           // 1=low 2=medium 3=high
+  createdAt DateTime @default(now())
+
+  notes      Note[]
+  flashcards Flashcard[]
+  formulas   Formula[]
+  questions  Question[]
+  mindMap    MindMap?
+  progress   Progress[]
+  genLogs    GenerationLog[]
+}
+
+enum Subject {
+  Biology
+  Chemistry
+  Physics
+}
+
+model Note {
+  id          String    @id @default(cuid())
+  chapterId   String
+  chapter     Chapter   @relation(fields: [chapterId], references: [id])
+  level       NoteLevel
+  content     String    @db.Text // JSON
+  generatedAt DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([chapterId, level])
+  @@index([chapterId])
+}
+
+enum NoteLevel {
+  BEGINNER
+  STANDARD
+  ADVANCED
+}
+
+model Flashcard {
+  id         String   @id @default(cuid())
+  chapterId  String
+  chapter    Chapter  @relation(fields: [chapterId], references: [id])
+  front      String
+  back       String   @db.Text
+  difficulty String   // easy medium hard
+  tag        String   // definition formula diagram concept exception
+  createdAt  DateTime @default(now())
+
+  @@index([chapterId])
+}
+
+model Formula {
+  id         String   @id @default(cuid())
+  chapterId  String
+  chapter    Chapter  @relation(fields: [chapterId], references: [id])
+  name       String
+  formula    String   @db.Text
+  variables  String?  @db.Text
+  useCase    String?  @db.Text
+  mnemonic   String?
+  createdAt  DateTime @default(now())
+
+  @@index([chapterId])
+}
+
+model MindMap {
+  id         String   @id @default(cuid())
+  chapterId  String   @unique
+  chapter    Chapter  @relation(fields: [chapterId], references: [id])
+  content    String   @db.Text // JSON tree
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Question {
+  id          String   @id @default(cuid())
+  chapterId   String
+  chapter     Chapter  @relation(fields: [chapterId], references: [id])
+  question    String   @db.Text
+  questionHash String  // SHA256 of question text — prevents duplicates
+  optionA     String   @db.Text
+  optionB     String   @db.Text
+  optionC     String   @db.Text
+  optionD     String   @db.Text
+  correct     String   // A B C D
+  explanation String   @db.Text
+  ncertRef    String?
+  difficulty  String   // easy medium hard
+  topic       String?
+  isPYQ       Boolean  @default(false)
+  pyqYear     Int?
+  source      String   @default("AI") // AI or PDF
+  createdAt   DateTime @default(now())
+
+  testQuestions TestQuestion[]
+  answers       TestAnswer[]
+  mistakes      MistakeEntry[]
+
+  @@unique([questionHash])   // NO DUPLICATE QUESTIONS EVER
+  @@index([chapterId])
+  @@index([difficulty])
+
+}
+
+// ─────────────────────────────────────────────
+// TESTS
+// ─────────────────────────────────────────────
+
+model Test {
+  id         String   @id @default(cuid())
+  title      String
+  type       TestType
+  duration   Int      // minutes
+  totalMarks Int      @default(720)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  questions   TestQuestion[]
+  attempts    TestAttempt[]
+  assignments TestAssignment[]
+}
+
+enum TestType {
+  CHAPTER
+  SUBJECT
+  FULL_MOCK
+  CUSTOM
+}
+
+model TestQuestion {
+  id         String   @id @default(cuid())
+  testId     String
+  test       Test     @relation(fields: [testId], references: [id])
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id])
+  orderNum   Int
+
+  @@index([testId])
+}
+
+model TestAssignment {
+  id        String    @id @default(cuid())
+  testId    String
+  test      Test      @relation(fields: [testId], references: [id])
+  batchId   String
+  batch     Batch     @relation(fields: [batchId], references: [id])
+  dueDate   DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model TestAttempt {
+  id          String        @id @default(cuid())
+  userId      String
+  user        User          @relation(fields: [userId], references: [id])
+  testId      String
+  test        Test          @relation(fields: [testId], references: [id])
+  startedAt   DateTime      @default(now())
+  submittedAt DateTime?
+  score       Int?
+  totalMarks  Int?
+  timeTaken   Int?          // seconds
+  status      AttemptStatus @default(IN_PROGRESS)
+  analysis    String?       @db.Text // JSON from AI
+
+  answers TestAnswer[]
+
+  @@index([userId])
+  @@index([testId])
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  ABANDONED
+}
+
+model TestAnswer {
+  id         String      @id @default(cuid())
+  attemptId  String
+  attempt    TestAttempt @relation(fields: [attemptId], references: [id])
+  questionId String
+  question   Question    @relation(fields: [questionId], references: [id])
+  selected   String?     // A B C D or null
+  isCorrect  Boolean?
+  timeTaken  Int?        // seconds on this Q
+
+  @@index([attemptId])
+}
+
+// ─────────────────────────────────────────────
+// STUDENT TRACKING
+// ─────────────────────────────────────────────
+
+model Progress {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id])
+  chapterId      String
+  chapter        Chapter  @relation(fields: [chapterId], references: [id])
+  notesRead      Boolean  @default(false)
+  flashcardsDone Int      @default(0)
+  questionsTotal Int      @default(0)
+  questionsRight Int      @default(0)
+  lastStudied    DateTime?
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, chapterId])
+  @@index([userId])
+}
+
+model MistakeEntry {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  questionId  String
+  question    Question @relation(fields: [questionId], references: [id])
+  selectedAns String
+  isResolved  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+}
+
+model StudySession {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  date        DateTime @default(now())
+  durationMin Int
+  subject     String?
+
+  @@index([userId])
+}
+
+model StudyStreak {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  user          User      @relation(fields: [userId], references: [id])
+  currentStreak Int       @default(0)
+  longestStreak Int       @default(0)
+  lastStudyDate DateTime?
+  updatedAt     DateTime  @updatedAt
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  role      String   // user | assistant
+  content   String   @db.Text
+  subject   String?
+  imageUrl  String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────
+// GENERATION TRACKING
+// ─────────────────────────────────────────────
+
+model GenerationLog {
+  id          String    @id @default(cuid())
+  chapterId   String
+  chapter     Chapter   @relation(fields: [chapterId], references: [id])
+  type        GenType
+  status      GenStatus @default(PENDING)
+  count       Int?
+  error       String?   @db.Text
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  @@unique([chapterId, type])
+  @@index([status])
+}
+
+enum GenType {
+  NOTES_BEGINNER
+  NOTES_STANDARD
+  NOTES_ADVANCED
+  FLASHCARDS
+  MINDMAP
+  FORMULAS
+  QUESTIONS_EASY
+  QUESTIONS_MEDIUM
+  QUESTIONS_HARD
+}
+
+enum GenStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+  FAILED
+}
+
+// ─────────────────────────────────────────────
+// CACHE
+// ─────────────────────────────────────────────
+
+model AiCache {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([key])
+}
+
+// ─────────────────────────────────────────────
+// ANTI-CHEAT: DEVICE MANAGEMENT
+// ─────────────────────────────────────────────
+
+model ActiveDevice {
+  id           String     @id @default(cuid())
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceType   DeviceType
+  deviceHash   String
+  deviceName   String
+  ipAddress    String?
+  lastActiveAt DateTime   @updatedAt
+  createdAt    DateTime   @default(now())
+
+  @@unique([userId, deviceType])
+  @@index([userId])
+}
+
+enum DeviceType {
+  MOBILE
+  DESKTOP
+}
+
+// Track login attempts for rate limiting
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  email     String
+  ip        String
+  success   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([ip])
+}
+
+// Track active test sessions — blocks opening test in 2 tabs
+model ActiveTestSession {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  attemptId String   @unique
+  startedAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([userId])
+}

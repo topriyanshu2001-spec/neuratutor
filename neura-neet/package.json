@@ -1,0 +1,45 @@
+{
+  "name": "neuratutor",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "prisma generate && next build",
+    "start": "next start",
+    "generate": "node scripts/generate.mjs",
+    "status": "node scripts/generate.mjs --status",
+    "db:push": "prisma db push",
+    "db:studio": "prisma studio"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.21.0",
+    "@prisma/client": "^5.22.0",
+    "bcryptjs": "^2.4.3",
+    "next": "14.2.18",
+    "next-auth": "^4.24.10",
+    "react": "^18",
+    "react-dom": "^18"
+  },
+  "devDependencies": {
+    "prisma": "^5.22.0",
+    "typescript": "^5",
+    "@types/node": "^20",
+    "@types/react": "^18",
+    "@types/bcryptjs": "^2.4.6",
+    "tailwindcss": "3.4.1",
+    "postcss": "^8",
+    "autoprefixer": "^10",
+    "pdf-parse": "^1.1.1",
+    "node-fetch": "^3.3.2"
+  },
+  "scripts-local-only": {
+    "note": "These run on laptop only \u2014 not on Vercel",
+    "generate-all": "node scripts/generate.mjs",
+    "generate-bio": "node scripts/generate.mjs --subject Biology",
+    "generate-chem": "node scripts/generate.mjs --subject Chemistry",
+    "generate-phy": "node scripts/generate.mjs --subject Physics",
+    "generate-priority": "node scripts/generate.mjs --priority 3",
+    "generate-pdfs": "node scripts/generate.mjs --pdfs ./pyqs",
+    "gen-status": "node scripts/generate.mjs --status"
+  }
+}

@@ -4,21 +4,42 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start",
-    "lint": "next lint"
+    "generate": "node scripts/generate.mjs",
+    "status": "node scripts/generate.mjs --status",
+    "db:push": "prisma db push",
+    "db:studio": "prisma studio"
   },
   "dependencies": {
+    "@google/generative-ai": "^0.21.0",
+    "@prisma/client": "^5.22.0",
+    "bcryptjs": "^2.4.3",
+    "next": "14.2.18",
+    "next-auth": "^4.24.14",
     "react": "^18",
-    "react-dom": "^18",
-    "next": "14.2.35"
+    "react-dom": "^18"
   },
   "devDependencies": {
-    "typescript": "^5",
+    "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20",
     "@types/react": "^18",
-    "@types/react-dom": "^18",
+    "autoprefixer": "^10",
+    "node-fetch": "^3.3.2",
+    "pdf-parse": "^1.1.4",
     "postcss": "^8",
-    "tailwindcss": "^3.4.1"
+    "prisma": "^5.22.0",
+    "tailwindcss": "3.4.1",
+    "typescript": "^5"
+  },
+  "scripts-local-only": {
+    "note": "These run on laptop only — not on Vercel",
+    "generate-all": "node scripts/generate.mjs",
+    "generate-bio": "node scripts/generate.mjs --subject Biology",
+    "generate-chem": "node scripts/generate.mjs --subject Chemistry",
+    "generate-phy": "node scripts/generate.mjs --subject Physics",
+    "generate-priority": "node scripts/generate.mjs --priority 3",
+    "generate-pdfs": "node scripts/generate.mjs --pdfs ./pyqs",
+    "gen-status": "node scripts/generate.mjs --status"
   }
 }
