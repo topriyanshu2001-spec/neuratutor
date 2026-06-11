@@ -42,5 +42,4 @@
     "generate-pdfs": "node scripts/generate.mjs --pdfs ./pyqs",
     "gen-status": "node scripts/generate.mjs --status"
   },
-  "type": "module"
 }
