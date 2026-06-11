@@ -16,24 +16,24 @@
     "@prisma/client": "^5.22.0",
     "bcryptjs": "^2.4.3",
     "next": "14.2.18",
-    "next-auth": "^4.24.14",
+    "next-auth": "^4.24.10",
     "react": "^18",
     "react-dom": "^18"
   },
   "devDependencies": {
-    "@types/bcryptjs": "^2.4.6",
+    "prisma": "^5.22.0",
+    "typescript": "^5",
     "@types/node": "^20",
     "@types/react": "^18",
-    "autoprefixer": "^10",
-    "node-fetch": "^3.3.2",
-    "pdf-parse": "^1.1.4",
-    "postcss": "^8",
-    "prisma": "^5.22.0",
+    "@types/bcryptjs": "^2.4.6",
     "tailwindcss": "3.4.1",
-    "typescript": "^5"
+    "postcss": "^8",
+    "autoprefixer": "^10",
+    "pdf-parse": "^1.1.1",
+    "node-fetch": "^3.3.2"
   },
   "scripts-local-only": {
-    "note": "These run on laptop only — not on Vercel",
+    "note": "These run on laptop only \u2014 not on Vercel",
     "generate-all": "node scripts/generate.mjs",
     "generate-bio": "node scripts/generate.mjs --subject Biology",
     "generate-chem": "node scripts/generate.mjs --subject Chemistry",
@@ -41,5 +41,6 @@
     "generate-priority": "node scripts/generate.mjs --priority 3",
     "generate-pdfs": "node scripts/generate.mjs --pdfs ./pyqs",
     "gen-status": "node scripts/generate.mjs --status"
-  }
+  },
+  "type": "module"
 }

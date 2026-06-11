@@ -1,538 +1,262 @@
 #!/usr/bin/env node
 /**
- * ╔═══════════════════════════════════════════════════╗
- * ║         NEET MASTER GENERATION SCRIPT             ║
- * ║         Runs on YOUR LAPTOP — never Vercel         ║
- * ╚═══════════════════════════════════════════════════╝
+ * NEET CONTENT GENERATOR — FREE TIER, MINIMAL CALLS
+ * ==================================================
+ * Cuts Gemini calls from ~17/chapter to ~7/chapter:
+ *   1 call  → all 3 note levels (BEGINNER/STANDARD/ADVANCED)
+ *   1 call  → 20 flashcards
+ *   1 call  → mind map
+ *   1 call  → formulas
+ *   3 calls → questions (10 easy + 10 medium + 10 hard)
+ *   = 7 calls/chapter × 86 = ~602 calls  →  fits in ONE day's 1,500 free budget
+ *
+ * Resilience:
+ *   - 3-model fallback chain (each free model has its OWN daily quota)
+ *   - 5s gap between calls (12 RPM, under 15 RPM limit)
+ *   - DB checked first — done content skipped instantly (idempotent)
+ *   - All models exhausted → clean stop, resume next day
  *
  * USAGE:
- *   node scripts/generate.mjs                         → everything (skips done)
- *   node scripts/generate.mjs --subject Biology       → one subject
- *   node scripts/generate.mjs --chapter bio_08        → one chapter
- *   node scripts/generate.mjs --type QUESTIONS        → only questions
- *   node scripts/generate.mjs --priority 3            → high priority only
- *   node scripts/generate.mjs --pdfs ./pyqs           → process PYQ PDFs
- *   node scripts/generate.mjs --status                → show progress
- *
- * INSTALL DEPS ONCE:
- *   npm install @google/generative-ai pdf-parse dotenv node-fetch
+ *   node scripts/generate.mjs --priority 3   (high priority chapters first)
+ *   node scripts/generate.mjs                (everything)
+ *   node scripts/generate.mjs --status
  */
 
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { createHash }          from "crypto";
-import { readFileSync, readdirSync, existsSync } from "fs";
-import { join, extname }       from "path";
 import fetch                   from "node-fetch";
-import pdfParse                from "pdf-parse";
-import { ALL_CHAPTERS, CHAPTER_MAP, STATS } from "../lib/neet-chapters.js";
+import { ALL_CHAPTERS, STATS } from "../lib/neet-chapters.js";
 import { P }                   from "../lib/prompts.js";
 
-// ─────────────────────────────────────────────
-// CONFIG — edit these two lines
-// ─────────────────────────────────────────────
-const GEMINI_KEY   = process.env.GEMINI_API_KEY || "PASTE_YOUR_KEY_HERE";
-const VERCEL_URL   = process.env.VERCEL_URL     || "https://your-app.vercel.app";
-const API_SECRET   = process.env.GEN_SECRET     || "PASTE_YOUR_SECRET_HERE";
+// ── CONFIG ────────────────────────────────────
+const GEMINI_KEY = process.env.GEMINI_API_KEY || "AIzaSyAT_7IEmGNnf19MDfiPEix7W28ICIO9Qnw";
+const VERCEL_URL = process.env.VERCEL_URL     || "https://neuratutor-ysst.vercel.app";
+const API_SECRET = process.env.GEN_SECRET     || "neuratutor2024xK9mP2vQr8sL5wN3jT7uA4c";
 
-// ─────────────────────────────────────────────
-// SETTINGS
-// ─────────────────────────────────────────────
-const MODEL      = "gemini-2.0-flash";   // switch to gemini-2.0-flash-lite after November
-const THROTTLE   = 3500;                 // ms between AI calls — safe for Gemini free limits
-const MAX_RETRY  = 3;
+// ── FREE TIER SETTINGS ────────────────────────
+const MODEL_CHAIN = ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash"];
+const CALL_DELAY  = 5000;   // 5s between calls = 12 RPM (under 15 limit)
+const RPM_WAIT    = 65000;  // wait when RPM limit hit
+const DAILY_MSG   =
+  "\n🛑 ALL MODELS' DAILY QUOTA USED UP\n" +
+  "   Stopped to save quota. Run again tomorrow — done content is skipped.\n";
 
-// Questions per chapter per difficulty
-const Q_CONFIG = {
-  Biology:   { easy: 4, medium: 4, hard: 3 },  // 11 per chapter × 38 = 418
-  Chemistry: { easy: 4, medium: 5, hard: 3 },  // 12 per chapter × 29 = 348
-  Physics:   { easy: 5, medium: 6, hard: 5 },  // 16 per chapter × 19 = 304
-};
-
-// ─────────────────────────────────────────────
-// INIT
-// ─────────────────────────────────────────────
+// ── INIT ──────────────────────────────────────
 const genAI = new GoogleGenerativeAI(GEMINI_KEY);
-let lastCallAt = 0;
+let requests = 0;
+let lastCall = 0;
 
-// Parse CLI args
-const argv   = process.argv.slice(2);
-const arg    = (flag) => { const i = argv.indexOf(flag); return i !== -1 ? argv[i + 1] : null; };
-const hasArg = (flag) => argv.includes(flag);
-
-const FILTER_SUBJECT  = arg("--subject");
-const FILTER_CHAPTER  = arg("--chapter");
-const FILTER_TYPE     = arg("--type");
-const FILTER_PRIORITY = arg("--priority") ? parseInt(arg("--priority")) : null;
-const PDF_DIR         = arg("--pdfs");
+const argv    = process.argv.slice(2);
+const getArg  = (f) => { const i = argv.indexOf(f); return i !== -1 ? argv[i+1] : null; };
+const hasArg  = (f) => argv.includes(f);
+const FILTER_SUBJECT  = getArg("--subject");
+const FILTER_CHAPTER  = getArg("--chapter");
+const FILTER_PRIORITY = getArg("--priority") ? parseInt(getArg("--priority")) : null;
 const SHOW_STATUS     = hasArg("--status");
 
-// ─────────────────────────────────────────────
-// UTILITIES
-// ─────────────────────────────────────────────
-
+// ── HELPERS ───────────────────────────────────
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function hashQuestion(text) {
-  return createHash("sha256")
-    .update(text.toLowerCase().replace(/\s+/g, " ").trim())
-    .digest("hex")
-    .slice(0, 32);
-}
+const hashQ = (t) => createHash("sha256").update((t||"").toLowerCase().trim()).digest("hex").slice(0,32);
 
 function parseJSON(raw) {
-  try {
-    return JSON.parse(raw.replace(/```json|```/g, "").trim());
-  } catch {
-    // Try to extract JSON from messy response
-    const match = raw.match(/[\[{][\s\S]*[\]}]/);
-    if (match) return JSON.parse(match[0]);
-    throw new Error("Could not parse JSON from AI response");
+  if (!raw || typeof raw !== "string") throw new Error("Empty AI response");
+  const c = raw.replace(/```json|```/g, "").trim();
+  try { return JSON.parse(c); }
+  catch {
+    const m = c.match(/[\[{][\s\S]*[\]}]/);
+    if (m) { try { return JSON.parse(m[0]); } catch {} }
+    throw new Error("Bad JSON: " + c.slice(0, 80));
   }
 }
-
-function log(level, msg) {
-  const icons = { info: "ℹ️ ", ok: "✅", warn: "⚠️ ", err: "❌", step: "➤ " };
-  console.log(`${icons[level] || "  "} ${msg}`);
+function log(lvl, msg) {
+  const i = { info:"ℹ️ ", ok:"✅", warn:"⚠️ ", err:"❌", step:"➤ " };
+  console.log(`${i[lvl]||"  "}${msg}`);
 }
+const isDaily = (e) => { const m = String(e?.message||""); return m.includes("PerDay") || (m.includes("429") && m.includes("Day")); };
+const isRPM   = (e) => { const m = String(e?.message||""); return m.includes("429") || m.includes("quota") || m.includes("RATE"); };
 
-// ─────────────────────────────────────────────
-// AI CALLER — throttle + retry + backoff
-// ─────────────────────────────────────────────
-async function ai(prompt, maxTokens = 2000) {
-  const wait = THROTTLE - (Date.now() - lastCallAt);
-  if (wait > 0) await sleep(wait);
-  lastCallAt = Date.now();
+// ── AI CALL — model chain + throttle ──────────
+async function callAI(prompt, maxTokens = 2000) {
+  const gap = CALL_DELAY - (Date.now() - lastCall);
+  if (gap > 0) await sleep(gap);
+  lastCall = Date.now();
+  requests++;
 
-  for (let attempt = 1; attempt <= MAX_RETRY; attempt++) {
+  let lastErr;
+  for (let m = 0; m < MODEL_CHAIN.length; m++) {
+    const name = MODEL_CHAIN[m];
     try {
-      const model = genAI.getGenerativeModel({
-        model: MODEL,
-        generationConfig: { maxOutputTokens: maxTokens, temperature: 0.75 },
-      });
-      const result = await model.generateContent(prompt);
-      return result.response.text();
+      const model = genAI.getGenerativeModel({ model: name, generationConfig: { maxOutputTokens: maxTokens, temperature: 0.75 } });
+      const res   = await model.generateContent(prompt);
+      const text  = res.response.text();
+      if (!text) throw new Error("Empty");
+      return text;
     } catch (err) {
-      const isLimit = err?.status === 429 || String(err?.message).includes("quota");
-      if (isLimit) {
-        const wait = 10000 * attempt;
-        log("warn", `Rate limit hit — waiting ${wait / 1000}s (attempt ${attempt}/${MAX_RETRY})`);
-        await sleep(wait);
-        continue;
+      lastErr = err;
+      if (isDaily(err)) {
+        if (m < MODEL_CHAIN.length - 1) { log("warn", `${name} daily quota gone → trying ${MODEL_CHAIN[m+1]}`); continue; }
+        console.log(DAILY_MSG); console.log(`Calls this session: ${requests}`); process.exit(0);
       }
-      if (attempt === MAX_RETRY) throw err;
-      await sleep(3000);
+      if (isRPM(err)) {
+        log("warn", `${name} RPM limit — waiting 65s...`);
+        await sleep(RPM_WAIT); lastCall = Date.now(); requests++;
+        try {
+          const model = genAI.getGenerativeModel({ model: name, generationConfig: { maxOutputTokens: maxTokens, temperature: 0.75 } });
+          const res   = await model.generateContent(prompt);
+          const text  = res.response.text();
+          if (text) return text;
+        } catch (e2) { lastErr = e2; if (m < MODEL_CHAIN.length-1) continue; if (isDaily(e2)) { console.log(DAILY_MSG); process.exit(0); } }
+      }
+      if (m < MODEL_CHAIN.length - 1) continue;
+      throw err;
     }
   }
+  throw lastErr || new Error("All models failed");
 }
 
-// ─────────────────────────────────────────────
-// VERCEL API CALLER — save content to DB
-// ─────────────────────────────────────────────
+// ── SAVE (to Vercel, free — no Gemini) ────────
 async function save(type, chapterId, data) {
   const res = await fetch(`${VERCEL_URL}/api/save-content`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-gen-secret": API_SECRET,
-    },
+    headers: { "Content-Type": "application/json", "x-gen-secret": API_SECRET },
     body: JSON.stringify({ type, chapterId, data }),
   });
-
-  if (!res.ok) {
-    const txt = await res.text();
-    throw new Error(`Save API error ${res.status}: ${txt}`);
-  }
-
+  if (!res.ok) throw new Error(`Save ${res.status}: ${(await res.text()).slice(0,120)}`);
   return res.json();
 }
 
-// ─────────────────────────────────────────────
-// GET STATUS — what's already done
-// ─────────────────────────────────────────────
-async function getStatus() {
-  const res = await fetch(`${VERCEL_URL}/api/status`, {
-    headers: { "x-gen-secret": API_SECRET },
-  });
-  if (!res.ok) return new Set();
-  const { done } = await res.json();
-  return new Set(done.map((d) => `${d.chapterId}__${d.type}`));
+async function getDone() {
+  try {
+    const res = await fetch(`${VERCEL_URL}/api/status`, { headers: { "x-gen-secret": API_SECRET } });
+    if (!res.ok) return new Set();
+    const { done } = await res.json();
+    return new Set(done.map((d) => `${d.chapterId}__${d.type}`));
+  } catch { return new Set(); }
 }
 
-// ─────────────────────────────────────────────
-// GENERATORS
-// ─────────────────────────────────────────────
+// ── GENERATORS ────────────────────────────────
 
-async function genNotes(chapter, done) {
-  for (const level of ["BEGINNER", "STANDARD", "ADVANCED"]) {
-    const key = `${chapter.id}__NOTES_${level}`;
-    if (done.has(key)) { log("ok", `Notes ${level} — already done`); continue; }
+// 1 call → all 3 note levels
+async function genNotes(ch, done) {
+  const levels = ["BEGINNER", "STANDARD", "ADVANCED"];
+  if (levels.every((l) => done.has(`${ch.id}__NOTES_${l}`))) { log("ok", "Notes (all 3) — skipped"); return; }
 
-    log("step", `Generating notes ${level}...`);
-    const raw = await ai(P.notes(chapter.subject, chapter.name, level), 2000);
-    const data = parseJSON(raw);
-    await save(`NOTES_${level}`, chapter.id, data);
-    log("ok", `Notes ${level} saved`);
-  }
-}
-
-async function genFlashcards(chapter, done) {
-  const key = `${chapter.id}__FLASHCARDS`;
-  if (done.has(key)) { log("ok", "Flashcards — already done"); return; }
-
-  log("step", "Generating flashcards...");
-  const raw = await ai(P.flashcards(chapter.subject, chapter.name), 1500);
-  const cards = parseJSON(raw);
-  await save("FLASHCARDS", chapter.id, cards);
-  log("ok", `Flashcards saved (${cards.length})`);
-}
-
-async function genMindMap(chapter, done) {
-  const key = `${chapter.id}__MINDMAP`;
-  if (done.has(key)) { log("ok", "Mind map — already done"); return; }
-
-  log("step", "Generating mind map...");
-  const raw = await ai(P.mindmap(chapter.subject, chapter.name), 1200);
-  const data = parseJSON(raw);
-  await save("MINDMAP", chapter.id, data);
-  log("ok", "Mind map saved");
-}
-
-async function genFormulas(chapter, done) {
-  const key = `${chapter.id}__FORMULAS`;
-  if (done.has(key)) { log("ok", "Formulas — already done"); return; }
-
-  log("step", "Generating formulas...");
-  const raw = await ai(P.formulas(chapter.subject, chapter.name), 1500);
-  const data = parseJSON(raw);
-  await save("FORMULAS", chapter.id, data);
-  log("ok", `Formulas saved (${data.formulas?.length || 0})`);
-}
-
-async function genQuestions(chapter, done) {
-  const cfg = Q_CONFIG[chapter.subject];
-  const allQuestions = [];
-  const topicsCovered = [];
-
-  for (const [difficulty, batches] of Object.entries(cfg)) {
-    const key = `${chapter.id}__QUESTIONS_${difficulty.toUpperCase()}`;
-    if (done.has(key)) {
-      log("ok", `Questions ${difficulty} — already done`);
-      continue;
+  log("step", "Notes (all 3 levels in 1 call)...");
+  try {
+    const raw = await callAI(P.notesAll(ch.subject, ch.name), 4000);
+    const all = parseJSON(raw);
+    for (const level of levels) {
+      if (done.has(`${ch.id}__NOTES_${level}`)) continue;
+      if (all[level]) { await save(`NOTES_${level}`, ch.id, all[level]); }
     }
-
-    const diffQuestions = [];
-
-    for (let b = 0; b < batches; b++) {
-      log("step", `Questions ${difficulty} batch ${b + 1}/${batches}...`);
-
-      try {
-        const raw = await ai(
-          P.questions(chapter.subject, chapter.name, difficulty, b + 1, topicsCovered.join(", ")),
-          2000
-        );
-        const batch = parseJSON(raw);
-
-        // Deduplicate using hash
-        const deduped = batch.filter((q) => {
-          const h = hashQuestion(q.question);
-          if (topicsCovered.includes(h)) return false;
-          topicsCovered.push(h);
-          return true;
-        });
-
-        // Add hash to each question before saving
-        const withHash = deduped.map((q) => ({
-          ...q,
-          questionHash: hashQuestion(q.question),
-        }));
-
-        diffQuestions.push(...withHash);
-
-        // Track topics to avoid repetition in next batch
-        deduped.forEach((q) => {
-          if (q.topic && !topicsCovered.includes(q.topic)) {
-            topicsCovered.push(q.topic);
-          }
-        });
-
-        log("ok", `Batch ${b + 1} done (${deduped.length} unique questions)`);
-      } catch (err) {
-        log("err", `Batch ${b + 1} failed: ${err.message} — skipping`);
-      }
-    }
-
-    if (diffQuestions.length > 0) {
-      await save(`QUESTIONS_${difficulty.toUpperCase()}`, chapter.id, diffQuestions);
-      log("ok", `Questions ${difficulty} saved (${diffQuestions.length})`);
-      allQuestions.push(...diffQuestions);
-    }
-  }
-
-  return allQuestions.length;
+    log("ok", "Notes saved (3 levels)");
+  } catch (e) { log("err", `Notes failed: ${e.message.slice(0,90)}`); }
 }
 
-// ─────────────────────────────────────────────
-// PDF PROCESSOR — runs entirely local
-// Never touches Vercel timeout
-// ─────────────────────────────────────────────
-async function processPDFs(pdfDir) {
-  if (!existsSync(pdfDir)) {
-    log("err", `PDF directory not found: ${pdfDir}`);
-    return;
-  }
+async function genFlashcards(ch, done) {
+  if (done.has(`${ch.id}__FLASHCARDS`)) { log("ok", "Flashcards — skipped"); return; }
+  log("step", "Flashcards...");
+  try {
+    const cards = parseJSON(await callAI(P.flashcards(ch.subject, ch.name), 1800));
+    if (!Array.isArray(cards)) throw new Error("not array");
+    await save("FLASHCARDS", ch.id, cards);
+    log("ok", `Flashcards saved (${cards.length})`);
+  } catch (e) { log("err", `Flashcards failed: ${e.message.slice(0,90)}`); }
+}
 
-  const files = readdirSync(pdfDir).filter((f) => extname(f).toLowerCase() === ".pdf");
-  log("info", `Found ${files.length} PDFs in ${pdfDir}`);
+async function genMindMap(ch, done) {
+  if (done.has(`${ch.id}__MINDMAP`)) { log("ok", "Mind map — skipped"); return; }
+  log("step", "Mind map...");
+  try {
+    const data = parseJSON(await callAI(P.mindmap(ch.subject, ch.name), 1500));
+    await save("MINDMAP", ch.id, data);
+    log("ok", "Mind map saved");
+  } catch (e) { log("err", `Mind map failed: ${e.message.slice(0,90)}`); }
+}
 
-  for (const file of files) {
-    const filePath = join(pdfDir, file);
-    // Extract year from filename e.g. "NEET_2022.pdf" → 2022
-    const yearMatch = file.match(/20\d{2}/);
-    const year = yearMatch ? parseInt(yearMatch[0]) : 0;
+async function genFormulas(ch, done) {
+  if (done.has(`${ch.id}__FORMULAS`)) { log("ok", "Formulas — skipped"); return; }
+  log("step", "Formulas...");
+  try {
+    const data = parseJSON(await callAI(P.formulas(ch.subject, ch.name), 1800));
+    await save("FORMULAS", ch.id, data);
+    log("ok", "Formulas saved");
+  } catch (e) { log("err", `Formulas failed: ${e.message.slice(0,90)}`); }
+}
 
-    log("step", `Processing ${file} (year: ${year || "unknown"})...`);
+// 1 call per difficulty = 3 calls, 10 questions each
+async function genQuestions(ch, done) {
+  for (const diff of ["easy", "medium", "hard"]) {
+    const key = `${ch.id}__QUESTIONS_${diff.toUpperCase()}`;
+    if (done.has(key)) { log("ok", `Questions ${diff} — skipped`); continue; }
 
+    log("step", `Questions ${diff} (10 in 1 call)...`);
     try {
-      // Extract text from PDF — entirely local, no Vercel
-      const buffer = readFileSync(filePath);
-      const pdfData = await pdfParse(buffer);
-      const text = pdfData.text;
-
-      log("info", `  Extracted ${text.length} characters`);
-
-      // Chunk text into 1500-char pieces
-      const CHUNK = 1500;
-      const chunks = [];
-      for (let i = 0; i < text.length; i += CHUNK) {
-        chunks.push(text.slice(i, i + CHUNK));
-      }
-
-      log("info", `  Processing ${chunks.length} chunks...`);
-
-      const allExtracted = { Biology: [], Chemistry: [], Physics: [] };
-
-      for (let i = 0; i < chunks.length; i++) {
-        process.stdout.write(`  Chunk ${i + 1}/${chunks.length}...\r`);
-
-        try {
-          // Detect subject from chunk content
-          const subjectGuess = chunks[i].includes("organ") || chunks[i].includes("cell")
-            ? "Biology"
-            : chunks[i].includes("element") || chunks[i].includes("reaction")
-            ? "Chemistry"
-            : "Physics";
-
-          const raw = await ai(
-            P.pyqExtract(chunks[i], year, subjectGuess, i + 1, chunks.length),
-            600
-          );
-          const data = parseJSON(raw);
-
-          if (data.questions?.length) {
-            allExtracted[subjectGuess].push(...data.questions);
-          }
-        } catch {
-          // Skip failed chunks silently
-        }
-      }
-
-      console.log(""); // new line after progress
-
-      // Convert extracted PYQ data to questions using AI
-      for (const [subject, items] of Object.entries(allExtracted)) {
-        if (!items.length) continue;
-
-        log("info", `  Generating ${items.length} PYQ-based questions for ${subject}...`);
-
-        // Group by chapter
-        const byChapter = {};
-        for (const item of items) {
-          const key = item.chapter || "General";
-          if (!byChapter[key]) byChapter[key] = [];
-          byChapter[key].push(item);
-        }
-
-        for (const [chapterName, topics] of Object.entries(byChapter)) {
-          // Find matching chapter ID
-          const chapter = ALL_CHAPTERS.find(
-            (c) =>
-              c.subject === subject &&
-              c.name.toLowerCase().includes(chapterName.toLowerCase().slice(0, 8))
-          );
-
-          if (!chapter) {
-            log("warn", `  No chapter match for: ${chapterName}`);
-            continue;
-          }
-
-          // Generate questions based on PYQ topics
-          const topicList = topics.map((t) => t.topic).join(", ");
-          const prompt = `NEET ${year} PYQ question setter.
-Subject: ${subject} | Chapter: ${chapter.name}
-These topics appeared in ${year} NEET: ${topicList}
-Generate 5 NEET-style questions on these specific topics.
-Return ONLY valid JSON array:
-[{"question":"string","options":{"A":"string","B":"string","C":"string","D":"string"},"correct":"A|B|C|D","explanation":"string","difficulty":"easy|medium|hard","topic":"string","isPYQ":true,"pyqYear":${year},"questionHash":"placeholder"}]`;
-
-          try {
-            const raw = await ai(prompt, 1500);
-            const questions = parseJSON(raw);
-            const withHash = questions.map((q) => ({
-              ...q,
-              isPYQ: true,
-              pyqYear: year,
-              questionHash: hashQuestion(q.question),
-            }));
-
-            await save("QUESTIONS_PYQ", chapter.id, withHash);
-            log("ok", `  Saved ${withHash.length} PYQ questions for ${chapter.name}`);
-          } catch (err) {
-            log("err", `  Failed for ${chapterName}: ${err.message}`);
-          }
-        }
-      }
-
-      log("ok", `${file} processed`);
-    } catch (err) {
-      log("err", `Failed to process ${file}: ${err.message}`);
-    }
+      const batch = parseJSON(await callAI(P.questions(ch.subject, ch.name, diff, 1, ""), 3000));
+      if (!Array.isArray(batch)) throw new Error("not array");
+      const withHash = batch.map((q) => ({ ...q, questionHash: hashQ(q.question || "") }));
+      await save(`QUESTIONS_${diff.toUpperCase()}`, ch.id, withHash);
+      log("ok", `Questions ${diff} saved (${withHash.length})`);
+    } catch (e) { log("err", `Questions ${diff} failed: ${e.message.slice(0,90)}`); }
   }
 }
 
-// ─────────────────────────────────────────────
-// STATUS DISPLAY
-// ─────────────────────────────────────────────
+// ── STATUS ────────────────────────────────────
 async function showStatus() {
-  log("info", "Fetching generation status...\n");
-  const done = await getStatus();
-
-  const subjects = ["Biology", "Chemistry", "Physics"];
-  const types = ["NOTES_STANDARD", "FLASHCARDS", "MINDMAP", "FORMULAS",
-                 "QUESTIONS_EASY", "QUESTIONS_MEDIUM", "QUESTIONS_HARD"];
-
-  let totalDone = 0;
-  let totalTasks = 0;
-
-  for (const subject of subjects) {
-    const chapters = ALL_CHAPTERS.filter((c) => c.subject === subject);
-    let subDone = 0;
-    const subTotal = chapters.length * types.length;
-
-    for (const ch of chapters) {
-      for (const t of types) {
-        totalTasks++;
-        if (done.has(`${ch.id}__${t}`)) { subDone++; totalDone++; }
-      }
-    }
-
-    const pct = Math.round((subDone / subTotal) * 100);
-    const bar = "█".repeat(Math.round(pct / 5)) + "░".repeat(20 - Math.round(pct / 5));
-    console.log(`${subject.padEnd(12)} [${bar}] ${pct}% (${subDone}/${subTotal})`);
+  const done  = await getDone();
+  const types = ["NOTES_BEGINNER","NOTES_STANDARD","NOTES_ADVANCED","FLASHCARDS","MINDMAP","FORMULAS","QUESTIONS_EASY","QUESTIONS_MEDIUM","QUESTIONS_HARD"];
+  let gT=0, gD=0;
+  for (const sub of ["Biology","Chemistry","Physics"]) {
+    const chs = ALL_CHAPTERS.filter((c) => c.subject === sub);
+    const tot = chs.length * types.length;
+    const dn  = chs.reduce((s,c) => s + types.filter((t) => done.has(`${c.id}__${t}`)).length, 0);
+    const pct = Math.round((dn/tot)*100);
+    const bar = "█".repeat(Math.round(pct/5)) + "░".repeat(20-Math.round(pct/5));
+    console.log(`${sub.padEnd(12)} [${bar}] ${pct}% (${dn}/${tot})`);
+    gT+=tot; gD+=dn;
   }
-
-  console.log("\n" + "─".repeat(50));
-  const totalPct = Math.round((totalDone / totalTasks) * 100);
-  console.log(`Overall: ${totalDone}/${totalTasks} tasks (${totalPct}%)`);
-
-  if (totalDone < totalTasks) {
-    console.log("\n💡 Run: node scripts/generate.mjs");
-    console.log("   Add --priority 3 to do high-priority chapters first");
-  } else {
-    console.log("\n🎉 All content generated!");
-  }
+  console.log(`\nOverall: ${gD}/${gT} (${Math.round(gD/gT*100)}%)`);
 }
 
-// ─────────────────────────────────────────────
-// MAIN
-// ─────────────────────────────────────────────
+// ── MAIN ──────────────────────────────────────
 async function main() {
-  console.log("╔════════════════════════════════════╗");
-  console.log("║    NEET Content Generator v1.0     ║");
-  console.log("╚════════════════════════════════════╝\n");
+  console.log("╔════════════════════════════════════════╗");
+  console.log("║  NEET Generator — 7 calls/chapter      ║");
+  console.log("║  Model chain • 5s • idempotent         ║");
+  console.log("╚════════════════════════════════════════╝\n");
 
-  if (SHOW_STATUS) {
-    await showStatus();
-    return;
-  }
+  if (SHOW_STATUS) { await showStatus(); return; }
 
-  if (PDF_DIR) {
-    await processPDFs(PDF_DIR);
-    return;
-  }
+  log("info", "Checking DB for done content...");
+  const done = await getDone();
+  log("info", `${done.size} tasks done — skipping those\n`);
 
-  console.log(`Model:   ${MODEL}`);
-  console.log(`API:     ${VERCEL_URL}`);
-  console.log(`Chapters: ${STATS.totalChapters} total\n`);
-  console.log("Question targets:");
-  console.log(`  Biology:   ~${STATS.estimatedQuestions.biology}`);
-  console.log(`  Chemistry: ~${STATS.estimatedQuestions.chemistry}`);
-  console.log(`  Physics:   ~${STATS.estimatedQuestions.physics}\n`);
-
-  // Get what's already done
-  log("info", "Checking what's already done...");
-  const done = await getStatus();
-  log("info", `${done.size} tasks already completed — skipping those\n`);
-
-  // Filter chapters
   let chapters = [...ALL_CHAPTERS];
   if (FILTER_SUBJECT)  chapters = chapters.filter((c) => c.subject === FILTER_SUBJECT);
   if (FILTER_CHAPTER)  chapters = chapters.filter((c) => c.id === FILTER_CHAPTER);
   if (FILTER_PRIORITY) chapters = chapters.filter((c) => c.priority >= FILTER_PRIORITY);
 
-  log("info", `Processing ${chapters.length} chapters\n`);
-
-  let successCount = 0;
-  let errorCount = 0;
+  const estCalls = chapters.length * 7;
+  console.log(`Chapters: ${chapters.length} | Est. Gemini calls: ~${estCalls}`);
+  console.log(`Daily free budget: 1,500/model × 3 models = 4,500 effective`);
+  console.log(`Est. time: ~${Math.round(estCalls*5/60)} min\n`);
 
   for (let i = 0; i < chapters.length; i++) {
     const ch = chapters[i];
     console.log(`\n${"─".repeat(50)}`);
-    console.log(`[${i + 1}/${chapters.length}] ${ch.subject} → ${ch.name}`);
-    console.log(`Priority: ${"★".repeat(ch.priority)}${"☆".repeat(3 - ch.priority)} | Class ${ch.class}`);
+    console.log(`[${i+1}/${chapters.length}] ${ch.subject} → ${ch.name}  ${"★".repeat(ch.priority)}`);
     console.log("─".repeat(50));
-
-    const tasks = FILTER_TYPE ? [FILTER_TYPE] : ["NOTES", "FLASHCARDS", "MINDMAP", "FORMULAS", "QUESTIONS"];
-
-    for (const task of tasks) {
-      try {
-        switch (task) {
-          case "NOTES":     await genNotes(ch, done);      break;
-          case "FLASHCARDS": await genFlashcards(ch, done); break;
-          case "MINDMAP":   await genMindMap(ch, done);    break;
-          case "FORMULAS":  await genFormulas(ch, done);   break;
-          case "QUESTIONS": await genQuestions(ch, done);  break;
-        }
-        successCount++;
-      } catch (err) {
-        log("err", `${task} failed: ${err.message}`);
-        errorCount++;
-        // Never stop — continue to next task/chapter
-      }
-    }
+    await genNotes(ch, done);
+    await genFlashcards(ch, done);
+    await genMindMap(ch, done);
+    await genFormulas(ch, done);
+    await genQuestions(ch, done);
   }
 
   console.log(`\n${"═".repeat(50)}`);
-  console.log(`✅ Success: ${successCount} | ❌ Errors: ${errorCount}`);
+  console.log(`✅ Session done. Gemini calls used: ${requests}`);
+  console.log(`Run  node scripts/generate.mjs --status  to see progress`);
   console.log("═".repeat(50));
-
-  if (errorCount > 0) {
-    console.log("\n💡 Re-run to retry failed tasks (completed ones are skipped automatically)");
-    console.log("   node scripts/generate.mjs");
-  }
 }
 
-main().catch((err) => {
-  console.error("\n💥 Fatal error:", err.message);
-  process.exit(1);
-});
-
-/*
-═══════════════════════════════════════════
-ESTIMATED RUN TIME (3.5s throttle):
-Biology:   38ch × 10 tasks = 380 × 3.5s = ~22 min
-Chemistry: 29ch × 10 tasks = 290 × 3.5s = ~17 min
-Physics:   19ch × 10 tasks = 190 × 3.5s = ~11 min
-Total: ~50 minutes for complete generation
-Run once overnight. DB filled forever.
-═══════════════════════════════════════════
-*/
+main().catch((e) => { console.error("Fatal:", e.message); process.exit(1); });
