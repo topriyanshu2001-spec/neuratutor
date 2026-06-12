@@ -31,15 +31,5 @@
     "autoprefixer": "^10",
     "pdf-parse": "^1.1.1",
     "node-fetch": "^3.3.2"
-  },
-  "scripts-local-only": {
-    "note": "These run on laptop only \u2014 not on Vercel",
-    "generate-all": "node scripts/generate.mjs",
-    "generate-bio": "node scripts/generate.mjs --subject Biology",
-    "generate-chem": "node scripts/generate.mjs --subject Chemistry",
-    "generate-phy": "node scripts/generate.mjs --subject Physics",
-    "generate-priority": "node scripts/generate.mjs --priority 3",
-    "generate-pdfs": "node scripts/generate.mjs --pdfs ./pyqs",
-    "gen-status": "node scripts/generate.mjs --status"
-  },
+  }
 }
