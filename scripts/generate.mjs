@@ -68,9 +68,32 @@ const hashQ = (t) => createHash("sha256").update((t||"").toLowerCase().trim()).d
 
 function parseJSON(raw) {
   if (!raw || typeof raw !== "string") throw new Error("empty");
-  const c = raw.replace(/```json|```/g, "").trim();
-  try { return JSON.parse(c); }
-  catch { const m = c.match(/[\[{][\s\S]*[\]}]/); if (m) { try { return JSON.parse(m[0]); } catch {} } throw new Error("bad json"); }
+  let s = raw.replace(/```json|```/g, "").trim();
+  // Direct parse
+  try { return JSON.parse(s); } catch {}
+  // Extract the outermost JSON structure
+  const m = s.match(/[\[{][\s\S]*[\]}]/);
+  if (m) { try { return JSON.parse(m[0]); } catch {} }
+  // Truncation recovery: if it's a cut-off array, close it at the last complete object
+  if (s.includes("[")) {
+    const start = s.indexOf("[");
+    let body = s.slice(start);
+    const lastObj = body.lastIndexOf("}");
+    if (lastObj > 0) {
+      const repaired = body.slice(0, lastObj + 1) + "]";
+      try { return JSON.parse(repaired); } catch {}
+    }
+  }
+  // Truncation recovery for an object
+  if (s.includes("{")) {
+    const start = s.indexOf("{");
+    let body = s.slice(start);
+    const lastClose = body.lastIndexOf("}");
+    if (lastClose > 0) {
+      try { return JSON.parse(body.slice(0, lastClose + 1)); } catch {}
+    }
+  }
+  throw new Error("bad json");
 }
 function log(l, m) { const i={info:"ℹ️ ",ok:"✅",warn:"⚠️ ",err:"❌",step:"➤ ",done:"🎉"}; console.log(`${i[l]||"  "}${m}`); }
 const isDaily = (e) => { const m=String(e?.message||""); return m.includes("PerDay") || (m.includes("429") && m.includes("Day")); };
@@ -152,23 +175,34 @@ async function getDone() {
 async function genNotes(ch, done) {
   const lv = ["BEGINNER","STANDARD","ADVANCED"];
   if (lv.every((l) => done.has(`${ch.id}__NOTES_${l}`))) { log("ok","Notes (3 levels) — already done"); return; }
-  log("step","Notes (3 levels, 1 call)...");
-  try {
-    const all = parseJSON(await callAI(P.notesAll(ch.subject, ch.name), 4000));
-    for (const l of lv) if (!done.has(`${ch.id}__NOTES_${l}`) && all[l]) await save(`NOTES_${l}`, ch.id, all[l]);
-    log("ok","Notes saved (beginner + standard + advanced)");
-  } catch (e) { log("err",`Notes: ${e.message.slice(0,70)}`); }
+  for (const level of lv) {
+    if (done.has(`${ch.id}__NOTES_${level}`)) { log("ok",`Notes ${level} — already done`); continue; }
+    log("step",`Notes ${level}...`);
+    try {
+      const data = parseJSON(await callAI(P.notes(ch.subject, ch.name, level), 3000));
+      await save(`NOTES_${level}`, ch.id, data);
+      log("ok",`Notes ${level} saved`);
+    } catch (e) { log("err",`Notes ${level}: ${e.message.slice(0,70)}`); }
+  }
 }
 
 async function genFlashcards(ch, done) {
   if (done.has(`${ch.id}__FLASHCARDS`)) { log("ok",`Flashcards — already done`); return; }
-  log("step",`Flashcards (${FC_TARGET})...`);
-  try {
-    const cards = parseJSON(await callAI(P.flashcards(ch.subject, ch.name, FC_TARGET), 2500));
-    if (!Array.isArray(cards)) throw new Error("not array");
-    await save("FLASHCARDS", ch.id, cards);
-    log("ok",`Flashcards saved (${cards.length})`);
-  } catch (e) { log("err",`Flashcards: ${e.message.slice(0,70)}`); }
+  const PER = 25; // ask 25 at a time — avoids truncated JSON on big batches
+  const rounds = Math.ceil(FC_TARGET / PER);
+  const all = [];
+  for (let r = 0; r < rounds; r++) {
+    const want = Math.min(PER, FC_TARGET - r * PER);
+    log("step",`Flashcards ${r+1}/${rounds} (${want})...`);
+    try {
+      const cards = parseJSON(await callAI(P.flashcards(ch.subject, ch.name, want), 2500));
+      if (Array.isArray(cards)) all.push(...cards);
+    } catch (e) { log("err",`Flashcards batch ${r+1}: ${e.message.slice(0,60)}`); }
+  }
+  if (all.length) {
+    try { await save("FLASHCARDS", ch.id, all); log("ok",`Flashcards saved (${all.length})`); }
+    catch (e) { log("err",`Flashcards save: ${e.message.slice(0,60)}`); }
+  }
 }
 
 async function genMindMap(ch, done) {

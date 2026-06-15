@@ -56,16 +56,20 @@ export async function POST(req) {
     else if (type === "FLASHCARDS") {
       if (!Array.isArray(data)) throw new Error("Flashcards must be an array");
       await prisma.flashcard.deleteMany({ where: { chapterId } });
-      await prisma.flashcard.createMany({
-        data: data.map((c) => ({
-          chapterId,
-          front:      c.front      || "",
-          back:       c.back       || "",
-          difficulty: c.difficulty || "medium",
-          tag:        c.tag        || "concept",
-        })),
-      });
-      count = data.length;
+      const fcStr = (v, d) => v == null ? d : (typeof v === "string" ? v : JSON.stringify(v));
+      const validCards = data.filter((c) => c && (c.front || c.back));
+      if (validCards.length > 0) {
+        await prisma.flashcard.createMany({
+          data: validCards.map((c) => ({
+            chapterId,
+            front:      fcStr(c.front, ""),
+            back:       fcStr(c.back, ""),
+            difficulty: fcStr(c.difficulty, "medium"),
+            tag:        fcStr(c.tag, "concept"),
+          })),
+        });
+      }
+      count = validCards.length;
     }
 
     // ── MINDMAP ────────────────────────────────
@@ -80,19 +84,28 @@ export async function POST(req) {
 
     // ── FORMULAS ───────────────────────────────
     else if (type === "FORMULAS") {
-      const formulas = data.formulas || data;
-      if (!Array.isArray(formulas)) throw new Error("Formulas must be an array");
+      let formulas = data.formulas || data;
+      if (!Array.isArray(formulas)) {
+        // Sometimes AI wraps it differently — try to find an array inside
+        if (formulas && typeof formulas === "object") {
+          const arr = Object.values(formulas).find((v) => Array.isArray(v));
+          formulas = arr || [];
+        } else formulas = [];
+      }
+      const toStr = (v) => v == null ? null : (typeof v === "string" ? v : JSON.stringify(v));
       await prisma.formula.deleteMany({ where: { chapterId } });
-      await prisma.formula.createMany({
-        data: formulas.map((f) => ({
-          chapterId,
-          name:      f.name     || "",
-          formula:   f.formula  || "",
-          variables: f.variables || null,
-          useCase:   f.useCase   || null,
-          mnemonic:  f.mnemonic  || null,
-        })),
-      });
+      if (formulas.length > 0) {
+        await prisma.formula.createMany({
+          data: formulas.map((f) => ({
+            chapterId,
+            name:      toStr(f.name)     || "",
+            formula:   toStr(f.formula)  || "",
+            variables: toStr(f.variables),
+            useCase:   toStr(f.useCase),
+            mnemonic:  toStr(f.mnemonic),
+          })),
+        });
+      }
       count = formulas.length;
     }
 
