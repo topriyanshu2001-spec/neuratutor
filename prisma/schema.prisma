@@ -224,6 +224,7 @@ model Question {
   isPYQ       Boolean  @default(false)
   pyqYear     Int?
   source      String   @default("AI") // AI or PDF
+  rotationGroup Int     @default(1)  // for 14-day rotation windows
   createdAt   DateTime @default(now())
 
   testQuestions TestQuestion[]
@@ -499,3 +500,30 @@ model ActiveTestSession {
 
   @@index([userId])
 }
+
+// ── ROTATION + GAP-FILLING (14-day question rotation) ──
+model ChapterRotation {
+  id                String   @id @default(cuid())
+  userId            String
+  chapterId         String
+  currentRotation   Int      @default(1)
+  rotationStartDate DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([userId, chapterId])
+  @@index([userId])
+}
+
+model QuestionAttempt {
+  id           String   @id @default(cuid())
+  userId       String
+  questionId   String
+  chapterId    String
+  isCorrect    Boolean
+  attempts     Int      @default(1)
+  lastAttempted DateTime @default(now())
+
+  @@unique([userId, questionId])
+  @@index([userId, chapterId])
+}
+

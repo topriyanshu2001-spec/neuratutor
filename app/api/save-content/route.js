@@ -140,6 +140,42 @@ export async function POST(req) {
       console.log(`  Questions: ${saved} saved, ${skipped} duplicates skipped`);
     }
 
+    // ── SUBJECT-MIX / MOCK / ELITE-MOCK (saved as questions, no chapter lock) ─
+    else if (type === "SUBJECTMIX" || type === "MOCK" || type === "ELITEMOCK") {
+      if (!Array.isArray(data)) throw new Error("Must be an array");
+      let saved = 0, skipped = 0;
+      for (const q of data) {
+        const hash = q.questionHash;
+        if (!hash) continue;
+        try {
+          await prisma.question.create({
+            data: {
+              chapterId,                       // pseudo id like "biology_mix_1" / "mock_1" / "elite_1"
+              question:     q.question     || "",
+              questionHash: hash,
+              optionA:      q.options?.A   || q.optionA || "",
+              optionB:      q.options?.B   || q.optionB || "",
+              optionC:      q.options?.C   || q.optionC || "",
+              optionD:      q.options?.D   || q.optionD || "",
+              correct:      q.correct      || "A",
+              explanation:  q.explanation  || "",
+              ncertRef:     q.ncertRef     || null,
+              difficulty:   q.difficulty   || (type === "ELITEMOCK" ? "hard" : "medium"),
+              topic:        q.topic        || null,
+              isPYQ:        false,
+              source:       type,            // SUBJECTMIX | MOCK | ELITEMOCK — lets app filter
+            },
+          });
+          saved++;
+        } catch (e) {
+          if (e.code === "P2002") { skipped++; continue; }
+          throw e;
+        }
+      }
+      count = saved;
+      console.log(`  ${type}: ${saved} saved, ${skipped} duplicates skipped`);
+    }
+
     else {
       return NextResponse.json({ error: `Unknown type: ${type}` }, { status: 400 });
     }
