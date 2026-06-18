@@ -87,13 +87,57 @@ export default function TutorPage() {
   async function handleImage(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const base64 = ev.target.result.split(",")[1];
-      const mime = ev.target.result.split(";")[0].split(":")[1] || "image/jpeg";
-      setImage({ base64, mime, preview: ev.target.result, name: file.name });
-    };
-    reader.readAsDataURL(file);
+    try {
+      // Compress/resize BEFORE encoding so we stay well under Vercel's 4.5MB
+      // request-body limit and Gemini's image caps (large full-page photos
+      // would otherwise blow past both once base64 inflates them ~33%).
+      const { base64, dataUrl } = await compressImage(file, 1024, 0.8);
+      setImage({ base64, mime: "image/jpeg", preview: dataUrl, name: file.name });
+    } catch (err) {
+      // Fallback: send the original file if compression fails for any reason
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const base64 = ev.target.result.split(",")[1];
+        const mime = ev.target.result.split(";")[0].split(":")[1] || "image/jpeg";
+        setImage({ base64, mime, preview: ev.target.result, name: file.name });
+      };
+      reader.readAsDataURL(file);
+    } finally {
+      e.target.value = ""; // allow re-selecting the same file
+    }
+  }
+
+  // Resize to a max longest side + re-encode as JPEG via canvas.
+  function compressImage(file, maxSide = 1024, quality = 0.8) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > maxSide || height > maxSide) {
+            if (width >= height) {
+              height = Math.round((height * maxSide) / width);
+              width = maxSide;
+            } else {
+              width = Math.round((width * maxSide) / height);
+              height = maxSide;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL("image/jpeg", quality);
+          resolve({ base64: dataUrl.split(",")[1], dataUrl });
+        };
+        img.onerror = reject;
+        img.src = ev.target.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
   }
 
   function formatMessage(text) {

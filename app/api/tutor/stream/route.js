@@ -26,22 +26,30 @@ export async function POST(req) {
 
   const { question, subject, history, image, imageMime } = body;
 
-  if (!question?.trim()) {
-    return new Response("Question is required", { status: 400 });
+  // A request is valid if there's text OR an uploaded image. Image-only doubts
+  // (a photo with no typed text) are common, so don't require `question`.
+  if (!question?.trim() && !image) {
+    return new Response("Question or image is required", { status: 400 });
   }
+
+  // When the student uploads an image without typing anything, give the model
+  // a sensible default instruction so the prompt isn't blank.
+  const effectiveQuestion = question?.trim()
+    ? question
+    : "Solve and explain the question(s) in this image, step by step.";
 
   // Save student message
   await prisma.chatMessage.create({
     data: {
       userId:   session.user.id,
       role:     "user",
-      content:  question,
+      content:  question?.trim() ? question : "[Image uploaded]",
       subject:  subject || null,
     },
   }).catch(() => {});
 
   try {
-    const stream  = await streamTutor(question, subject || "General", history || [], image || null, imageMime || "image/jpeg");
+    const stream  = await streamTutor(effectiveQuestion, subject || "General", history || [], image || null, imageMime || "image/jpeg");
     const encoder = new TextEncoder();
     let   full    = "";
 
