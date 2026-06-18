@@ -24,7 +24,7 @@ export async function POST(req) {
     return new Response("Invalid JSON", { status: 400 });
   }
 
-  const { question, subject, history, image } = body;
+  const { question, subject, history, image, imageMime } = body;
 
   if (!question?.trim()) {
     return new Response("Question is required", { status: 400 });
@@ -41,7 +41,7 @@ export async function POST(req) {
   }).catch(() => {});
 
   try {
-    const stream  = await streamTutor(question, subject || "General", history || [], image || null);
+    const stream  = await streamTutor(question, subject || "General", history || [], image || null, imageMime || "image/jpeg");
     const encoder = new TextEncoder();
     let   full    = "";
 

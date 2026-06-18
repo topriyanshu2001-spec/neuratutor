@@ -152,6 +152,19 @@ async function callAI(prompt, maxTokens = 2200) {
   throw lastErr || new Error("all models failed");
 }
 
+// ── AI + parse with one retry on bad JSON ─────
+async function callJSON(prompt, maxTokens) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const raw = await callAI(prompt, maxTokens);
+      return parseJSON(raw);
+    } catch (e) {
+      if (attempt === 2) throw e;
+      // bad json — try once more (AI usually returns clean on retry)
+    }
+  }
+}
+
 // ── SAVE (Vercel, free) ───────────────────────
 async function save(type, chapterId, data) {
   const res = await fetch(`${VERCEL_URL}/api/save-content`, {
@@ -179,7 +192,7 @@ async function genNotes(ch, done) {
     if (done.has(`${ch.id}__NOTES_${level}`)) { log("ok",`Notes ${level} — already done`); continue; }
     log("step",`Notes ${level}...`);
     try {
-      const data = parseJSON(await callAI(P.notes(ch.subject, ch.name, level), 3000));
+      const data = await callJSON(P.notes(ch.subject, ch.name, level), 3000);
       await save(`NOTES_${level}`, ch.id, data);
       log("ok",`Notes ${level} saved`);
     } catch (e) { log("err",`Notes ${level}: ${e.message.slice(0,70)}`); }
@@ -195,27 +208,32 @@ async function genFlashcards(ch, done) {
     const want = Math.min(PER, FC_TARGET - r * PER);
     log("step",`Flashcards ${r+1}/${rounds} (${want})...`);
     try {
-      const cards = parseJSON(await callAI(P.flashcards(ch.subject, ch.name, want), 2500));
+      const cards = await callJSON(P.flashcards(ch.subject, ch.name, want), 2500);
       if (Array.isArray(cards)) all.push(...cards);
     } catch (e) { log("err",`Flashcards batch ${r+1}: ${e.message.slice(0,60)}`); }
   }
-  if (all.length) {
+  // Only save if we got most of what we asked — avoids saving a near-empty set as "done"
+  if (all.length >= FC_TARGET * 0.5) {
     try { await save("FLASHCARDS", ch.id, all); log("ok",`Flashcards saved (${all.length})`); }
     catch (e) { log("err",`Flashcards save: ${e.message.slice(0,60)}`); }
+  } else if (all.length > 0) {
+    log("warn",`Flashcards only got ${all.length}/${FC_TARGET} — leaving undone to retry next run`);
+  } else {
+    log("err",`Flashcards: got 0 — will retry next run`);
   }
 }
 
 async function genMindMap(ch, done) {
   if (done.has(`${ch.id}__MINDMAP`)) { log("ok","Mind map — already done"); return; }
   log("step","Mind map...");
-  try { await save("MINDMAP", ch.id, parseJSON(await callAI(P.mindmap(ch.subject, ch.name), 1500))); log("ok","Mind map saved"); }
+  try { await save("MINDMAP", ch.id, await callJSON(P.mindmap(ch.subject, ch.name), 1500)); log("ok","Mind map saved"); }
   catch (e) { log("err",`Mind map: ${e.message.slice(0,70)}`); }
 }
 
 async function genFormulas(ch, done) {
   if (done.has(`${ch.id}__FORMULAS`)) { log("ok","Formulas — already done"); return; }
   log("step","Formulas...");
-  try { await save("FORMULAS", ch.id, parseJSON(await callAI(P.formulas(ch.subject, ch.name), 2000))); log("ok","Formulas saved"); }
+  try { await save("FORMULAS", ch.id, await callJSON(P.formulas(ch.subject, ch.name), 2000)); log("ok","Formulas saved"); }
   catch (e) { log("err",`Formulas: ${e.message.slice(0,70)}`); }
 }
 
@@ -230,7 +248,7 @@ async function genQuestions(ch, done) {
     for (let b = 0; b < batches; b++) {
       log("step",`Questions ${diff} ${b+1}/${batches} (10 each)...`);
       try {
-        const batch = parseJSON(await callAI(P.questions(ch.subject, ch.name, diff, b+1, topics.slice(-12).join(", ")), 3000));
+        const batch = await callJSON(P.questions(ch.subject, ch.name, diff, b+1, topics.slice(-12).join(", ")), 3000);
         if (!Array.isArray(batch)) throw new Error("not array");
         for (const q of batch) { all.push({ ...q, questionHash: hashQ(q.question||"") }); if (q.topic) topics.push(q.topic); }
       } catch (e) { log("err",`  batch ${b+1}: ${e.message.slice(0,60)}`); }

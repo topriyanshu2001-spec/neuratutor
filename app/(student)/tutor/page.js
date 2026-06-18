@@ -43,7 +43,7 @@ export default function TutorPage() {
       const res = await fetch("/api/tutor/stream", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ question: input, subject, history, image: image?.base64 || null }),
+        body:    JSON.stringify({ question: input, subject, history, image: image?.base64 || null, imageMime: image?.mime || "image/jpeg" }),
       });
 
       if (!res.ok) throw new Error("Tutor unavailable");
@@ -90,7 +90,8 @@ export default function TutorPage() {
     const reader = new FileReader();
     reader.onload = (ev) => {
       const base64 = ev.target.result.split(",")[1];
-      setImage({ base64, preview: ev.target.result, name: file.name });
+      const mime = ev.target.result.split(";")[0].split(":")[1] || "image/jpeg";
+      setImage({ base64, mime, preview: ev.target.result, name: file.name });
     };
     reader.readAsDataURL(file);
   }
@@ -186,7 +187,7 @@ export default function TutorPage() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKey}
-            placeholder={`Ask Neura anything about ${subject}...`}
+            placeholder="Ask Neura any NEET doubt — Biology, Chemistry or Physics..."
             rows={1}
             className="input flex-1 resize-none"
             style={{ maxHeight: "120px", overflowY: "auto" }}

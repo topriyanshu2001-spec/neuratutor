@@ -5,6 +5,27 @@ import { NEET_CHAPTERS } from "@/lib/neet-chapters";
 const SUBJECTS = ["Biology", "Chemistry", "Physics"];
 const subjectColor = { Biology: "#22c55e", Chemistry: "#f59e0b", Physics: "#3b82f6" };
 
+// Convert saved {root, branches} shape into the {label, children} the renderer expects
+function normalizeMindmap(data) {
+  if (!data) return null;
+  // Already in node form
+  if (data.label && data.children) return data;
+  // Convert {root: "name", branches: [...]} → {label, children}
+  const toNode = (n) => ({
+    label:    n.label || n.root || n.name || "",
+    color:    n.color,
+    children: (n.children || n.branches || []).map(toNode),
+  });
+  if (data.root || data.branches) {
+    return {
+      label:    typeof data.root === "string" ? data.root : (data.root?.label || "Mind Map"),
+      color:    "#6366f1",
+      children: (data.branches || []).map(toNode),
+    };
+  }
+  return toNode(data);
+}
+
 // Recursive node renderer
 function MindNode({ node, depth = 0, angle = 0, cx = 0, cy = 0, radius = 160 }) {
   const [expanded, setExpanded] = useState(depth < 2);
@@ -64,7 +85,7 @@ export default function MindMapPage() {
     const data = await res.json();
     setLoading(false);
     if (!res.ok) { setError(data.error || "Not available"); return; }
-    setMindmap(data.mindmap);
+    setMindmap(normalizeMindmap(data.mindmap));
     setPan({ x: 0, y: 0, scale: 1 });
   }
 
