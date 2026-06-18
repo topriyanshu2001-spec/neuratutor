@@ -89,7 +89,12 @@ export async function POST(req) {
     });
 
   } catch (err) {
-    console.error("Tutor stream error:", err.message);
+    console.error("Tutor stream error:", {
+      message: err.message,
+      status:  err.status  ?? err.statusCode ?? "n/a",
+      code:    err.code    ?? "n/a",
+      stack:   err.stack?.split("\n").slice(0, 3).join(" | "),
+    });
     return new Response(
       "Neura is temporarily unavailable. Please try again in a moment.",
       { status: 503 }
