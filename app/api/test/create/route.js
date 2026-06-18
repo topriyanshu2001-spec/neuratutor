@@ -1,7 +1,8 @@
-import { NextResponse }     from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions }      from "@/lib/auth";
-import prisma               from "@/lib/prisma";
+import { NextResponse }       from "next/server";
+import { getServerSession }   from "next-auth";
+import { authOptions }        from "@/lib/auth";
+import prisma                 from "@/lib/prisma";
+import { getRotatedQuestions } from "@/lib/rotation";
 
 export const dynamic = "force-dynamic";
 
@@ -31,12 +32,24 @@ export async function POST(req) {
       ]);
       const pick = (arr, n) => [...arr].sort(() => Math.random() - 0.5).slice(0, n);
       questions  = [...pick(bio, 90), ...pick(chem, 45), ...pick(phy, 45)];
-    } else {
-      const where = type === "CHAPTER"
-        ? { chapterId, ...(difficulty && difficulty !== "mixed" ? { difficulty } : {}) }
-        : { chapter: { subject } };
+    } else if (type === "CHAPTER") {
+      // Chapter tests respect the 14-day rotation: unsolved-first, then
+      // previously-wrong, within the student's current window. includeAnswers
+      // keeps the flat optionA..D shape the test UI expects (answers are
+      // stripped into examQs below before sending to the browser).
+      questions = await getRotatedQuestions(
+        session.user.id, chapterId, difficulty, count, true
+      );
 
-      const raw  = await prisma.question.findMany({ where, take: count * 2 });
+      // Fallback to a plain random pool if rotation yields nothing.
+      if (!questions.length) {
+        const where = { chapterId, ...(difficulty && difficulty !== "mixed" ? { difficulty } : {}) };
+        const raw   = await prisma.question.findMany({ where, take: count * 2 });
+        questions   = raw.sort(() => Math.random() - 0.5).slice(0, count);
+      }
+    } else {
+      // SUBJECT tests: cross-chapter random selection (rotation is per-chapter).
+      const raw  = await prisma.question.findMany({ where: { chapter: { subject } }, take: count * 2 });
       questions  = raw.sort(() => Math.random() - 0.5).slice(0, count);
     }
 

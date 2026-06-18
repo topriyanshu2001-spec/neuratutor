@@ -2,6 +2,7 @@ import { NextResponse }     from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions }      from "@/lib/auth";
 import prisma               from "@/lib/prisma";
+import { recordAttempt }    from "@/lib/rotation";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +71,20 @@ export async function POST(req) {
         create: { userId: session.user.id, chapterId: cId, questionsTotal: s.total, questionsRight: s.right, lastStudied: new Date() },
       }).catch(() => {});
     }
+
+    // Record per-question attempts so the 14-day rotation can serve
+    // unsolved-first next time. Skip un-answered (skipped) questions —
+    // only an actual answer counts as "tried". (Best-effort; never blocks submit.)
+    await Promise.all(
+      answerRows
+        .filter((a) => a.isCorrect !== null)
+        .map((a) => {
+          const q = qMap[a.questionId];
+          if (!q?.chapterId) return null;
+          return recordAttempt(session.user.id, a.questionId, q.chapterId, a.isCorrect).catch(() => {});
+        })
+        .filter(Boolean)
+    );
 
     // Return with full answers and explanations
     const fullQs = await prisma.question.findMany({
