@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
+import { CountUp } from "@/components/ui/animate";
 
 const SUBJ_COLOR = { Biology: "#22c55e", Chemistry: "#f59e0b", Physics: "#3b82f6" };
 const SUBJ_ICON  = { Biology: "🧬", Chemistry: "⚗️", Physics: "⚡" };
@@ -51,16 +52,16 @@ export default function PerformancePage() {
       {/* Stat cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label:"Study Streak",  value:`${data.streak?.current||0}`,      unit:"days",  icon:"🔥", sub:`Best: ${data.streak?.longest||0} days`, color:"#f59e0b" },
-          { label:"Tests Taken",   value:`${data.totalTestsTaken||0}`,       unit:"total", icon:"📝", sub:"All attempts",                          color:"#6366f1" },
-          { label:"Study Time",    value:`${Math.floor((data.totalStudyMinutes||0)/60)}`, unit:`h ${(data.totalStudyMinutes||0)%60}m`, icon:"⏱️", sub:"Total on platform", color:"#3b82f6" },
-          { label:"Open Mistakes", value:`${data.mistakeCount||0}`,          unit:"items", icon:"📌", sub:"Needs revision",                        color:"#f87171" },
+          { label:"Study Streak",  end:data.streak?.current||0,                          suffix:"d",   icon:"🔥", sub:`Best: ${data.streak?.longest||0} days`, color:"#f59e0b" },
+          { label:"Tests Taken",   end:data.totalTestsTaken||0,                           suffix:"",    icon:"📝", sub:"All attempts",                          color:"#6366f1" },
+          { label:"Study Time",    end:Math.floor((data.totalStudyMinutes||0)/60),        suffix:"h",   icon:"⏱️", sub:"Total on platform",                     color:"#3b82f6" },
+          { label:"Open Mistakes", end:data.mistakeCount||0,                              suffix:"",    icon:"📌", sub:"Needs revision",                        color:"#f87171" },
         ].map((s,i) => (
           <div key={s.label} className="nt-pi rounded-2xl p-5" style={{ background:"#101017", border:"1px solid #1d1d2c", animationDelay:`${i*60}ms` }}>
             <div className="text-2xl mb-3">{s.icon}</div>
             <div className="flex items-end gap-1">
-              <span className="font-black text-3xl" style={{ color:s.color }}>{s.value}</span>
-              <span className="text-sm mb-0.5" style={{ color:"#7a7a95" }}>{s.unit}</span>
+              <span className="font-black text-3xl" style={{ color:s.color }}><CountUp end={s.end} suffix={s.suffix} /></span>
+              <span className="text-sm mb-0.5" style={{ color:"#7a7a95" }}></span>
             </div>
             <div className="text-xs font-semibold mt-1" style={{ color:"#9a9ab5" }}>{s.label}</div>
             <div className="text-xs mt-0.5" style={{ color:"#3a3a5a" }}>{s.sub}</div>
@@ -82,7 +83,7 @@ export default function PerformancePage() {
                   <span className="text-sm font-semibold" style={{ color:"#e8e8f0" }}>{SUBJ_ICON[s]} {s}</span>
                   <div className="flex items-center gap-3">
                     <span className="text-xs" style={{ color:"#7a7a95" }}>{grade}</span>
-                    <span className="font-black text-lg" style={{ color }}>{acc}%</span>
+                    <span className="font-black text-lg" style={{ color }}><CountUp end={acc} suffix="%" /></span>
                   </div>
                 </div>
                 <div className="rounded-full overflow-hidden" style={{ height:4, background:"#1d1d2c" }}>

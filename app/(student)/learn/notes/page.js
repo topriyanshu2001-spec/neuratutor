@@ -62,9 +62,10 @@ export default function NotesPage() {
   return (
     <div className="flex gap-0" style={{ height: "calc(100vh - 4rem)", margin: "-2rem", width: "calc(100% + 4rem)" }}>
       <style>{`
-        @keyframes nt-spin { to{ transform: rotate(360deg) } }
-        @keyframes nt-bounce { 0%,100%{transform:translateY(0);opacity:.4} 50%{transform:translateY(-4px);opacity:1} }
+        @keyframes nt-bounce    { 0%,100%{transform:translateY(0);opacity:.4} 50%{transform:translateY(-4px);opacity:1} }
+        @keyframes nt-crossfade { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:none} }
         .nt-ch:hover { background: #15151f !important; color: #e8e8f0 !important; }
+        .nt-notes-body { animation: nt-crossfade .35s cubic-bezier(.2,.7,.2,1); }
         @media (prefers-reduced-motion: reduce){ *{animation:none !important; transition:none !important} }
       `}</style>
 
@@ -182,9 +183,9 @@ export default function NotesPage() {
               </div>
             )}
 
-            {/* Notes content */}
+            {/* Notes content — keyed so crossfade replays on level switch */}
             {notes && (
-              <div className="space-y-5">
+              <div key={`${chapter?.id}-${level}`} className="nt-notes-body space-y-5">
 
                 {/* Summary */}
                 <Reveal>
