@@ -141,12 +141,52 @@ export default function TutorPage() {
   }
 
   function formatMessage(text) {
-    // Simple markdown-like formatting
-    return text
-      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*(.*?)\*/g,     "<em>$1</em>")
-      .replace(/`(.*?)`/g,       "<code class='px-1 py-0.5 rounded text-xs' style='background:#2d2d44;color:#a5b4fc'>$1</code>")
-      .split("\n").join("<br/>");
+    if (!text) return "";
+    const lines = text.split("\n");
+    const out   = [];
+    let i = 0;
+
+    const fmt = (s) =>
+      s
+        .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*(.*?)\*/g,     "<em>$1</em>")
+        .replace(/`(.*?)`/g,       "<code style='background:#1a1a2e;color:#a5b4fc;padding:1px 5px;border-radius:3px;font-size:0.82em'>$1</code>");
+
+    while (i < lines.length) {
+      const line = lines[i].trimEnd();
+
+      if (line.startsWith("### ")) {
+        out.push(`<p style="font-weight:700;color:#a5b4fc;margin:10px 0 3px 0">${fmt(line.slice(4))}</p>`);
+      } else if (line.startsWith("## ")) {
+        out.push(`<p style="font-weight:800;font-size:1.05em;margin:12px 0 3px 0;color:#e8e8f0">${fmt(line.slice(3))}</p>`);
+      } else if (line.startsWith("# ")) {
+        out.push(`<p style="font-weight:900;font-size:1.1em;margin:14px 0 4px 0;color:#e8e8f0">${fmt(line.slice(2))}</p>`);
+      } else if (line.trim() === "---") {
+        out.push(`<hr style="border:none;border-top:1px solid #2d2d44;margin:8px 0"/>`);
+      } else if (line.startsWith("- ") || line.startsWith("• ")) {
+        const items = [];
+        while (i < lines.length && (lines[i].startsWith("- ") || lines[i].startsWith("• "))) {
+          items.push(`<li style="margin:2px 0">${fmt(lines[i].replace(/^[-•]\s/, "").trimEnd())}</li>`);
+          i++;
+        }
+        out.push(`<ul style="padding-left:1.3em;margin:4px 0;list-style-type:disc">${items.join("")}</ul>`);
+        continue;
+      } else if (/^\d+\.\s/.test(line)) {
+        const items = [];
+        while (i < lines.length && /^\d+\.\s/.test(lines[i])) {
+          items.push(`<li style="margin:2px 0">${fmt(lines[i].replace(/^\d+\.\s/, "").trimEnd())}</li>`);
+          i++;
+        }
+        out.push(`<ol style="padding-left:1.3em;margin:4px 0;list-style-type:decimal">${items.join("")}</ol>`);
+        continue;
+      } else if (line.trim() === "") {
+        out.push(`<div style="height:5px"></div>`);
+      } else {
+        out.push(`<div>${fmt(line)}</div>`);
+      }
+      i++;
+    }
+    return out.join("");
   }
 
   const subjectColor = { Biology: "#22c55e", Chemistry: "#f59e0b", Physics: "#3b82f6", General: "#6366f1" };
