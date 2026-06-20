@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useSession }                  from "next-auth/react";
 import Link                            from "next/link";
+import { CountUp }                     from "@/components/ui/animate";
 
 function useReveal() {
   const ref = useRef(null);
@@ -70,6 +71,7 @@ export default function DashboardPage() {
   return (
     <div className="relative space-y-8 pb-12">
       <style>{`
+        @keyframes nt-streak { 0%,100%{transform:scale(1)} 50%{transform:scale(1.25)} }
         .nt-card { transition: transform .25s ease, border-color .25s ease, background .25s ease, box-shadow .25s ease; }
         .nt-card:hover { transform: translateY(-4px); border-color: #6366f199 !important; background: #15151f !important; box-shadow: 0 12px 30px #6366f130; }
         .nt-cta  { transition: transform .15s ease, box-shadow .3s ease; }
@@ -106,12 +108,17 @@ export default function DashboardPage() {
 
       {/* ── Stat cards ── */}
       <div className="relative grid grid-cols-2 lg:grid-cols-4 gap-4" style={{ zIndex: 1 }}>
-        {STATS.map((s, i) => (
+        {[
+          { label:"Study Streak", icon:"🔥", iconStyle:{ animation:"nt-streak 2s ease-in-out infinite" }, node: loading ? "—" : <><CountUp end={perf?.streak?.current||0} /><span className="text-lg">d</span></> },
+          { label:"Tests Taken",  icon:"📝", iconStyle:{},                                                  node: loading ? "—" : <CountUp end={perf?.totalTestsTaken||0} /> },
+          { label:"Mistakes",     icon:"⚠️", iconStyle:{},                                                  node: loading ? "—" : <CountUp end={perf?.mistakeCount||0} /> },
+          { label:"Study Time",   icon:"⏱️", iconStyle:{},                                                  node: loading ? "—" : <><CountUp end={Math.round((perf?.totalStudyMinutes||0)/60)} /><span className="text-lg">h</span></> },
+        ].map((s, i) => (
           <Reveal key={s.label} delay={i * 80}>
             <div className="nt-card rounded-2xl p-5" style={{ background: "#101017", border: "1px solid #1d1d2c" }}>
-              <div className="text-xl mb-3">{s.icon}</div>
+              <div className="text-xl mb-3" style={s.iconStyle}>{s.icon}</div>
               <div className="font-black text-3xl mb-1" style={{ color: "#a5b4fc" }}>
-                {loading ? "—" : s.value}
+                {s.node}
               </div>
               <div className="text-xs" style={{ color: "#7a7a95" }}>{s.label}</div>
             </div>
@@ -139,7 +146,7 @@ export default function DashboardPage() {
                       <span className="font-semibold text-sm" style={{ color: "#e8e8f0" }}>{subj}</span>
                     </div>
                     <span className="font-black text-lg" style={{ color }}>
-                      {loading ? "—" : `${acc}%`}
+                      {loading ? "—" : <><CountUp end={acc} /><span>%</span></>}
                     </span>
                   </div>
                   <div className="rounded-full overflow-hidden" style={{ height: 4, background: "#1d1d2c" }}>
