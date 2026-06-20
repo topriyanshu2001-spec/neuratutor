@@ -17,7 +17,8 @@ export default function FlashcardsPage() {
   const [loading, setLoading] = useState(false);
   const [done,    setDone]    = useState(false);
   const [score,   setScore]   = useState({ know: 0, review: 0 });
-  const [leaving, setLeaving] = useState(false); // drives slide-out transition
+  const [leaving, setLeaving] = useState(false); // "right" | "left" | false
+  const [entering, setEntering] = useState(false);
 
   const chapters = NEET_CHAPTERS[subject]?.chapters || [];
   const color    = SUBJ_COLOR[subject];
@@ -38,18 +39,20 @@ export default function FlashcardsPage() {
   function mark(knew) {
     setScore((s) => ({ ...s, know: s.know + (knew ? 1 : 0), review: s.review + (!knew ? 1 : 0) }));
     if (idx + 1 >= cards.length) { setDone(true); return; }
-    // slide-out → flip back → slide-in
-    setLeaving(true);
+    // fly-off direction: know → right, review → left
+    setLeaving(knew ? "right" : "left");
     setTimeout(() => {
       setFlipped(false);
       setIdx((i) => i + 1);
       setLeaving(false);
-    }, 220);
+      setEntering(true);
+      setTimeout(() => setEntering(false), 350);
+    }, 280);
   }
 
   function restart() {
     setIdx(0); setFlipped(false); setDone(false);
-    setScore({ know: 0, review: 0 }); setLeaving(false);
+    setScore({ know: 0, review: 0 }); setLeaving(false); setEntering(false);
   }
 
   const card     = cards[idx];
@@ -58,17 +61,19 @@ export default function FlashcardsPage() {
   return (
     <div className="flex gap-0" style={{ height: "calc(100vh - 4rem)", margin: "-2rem", width: "calc(100% + 4rem)" }}>
       <style>{`
-        @keyframes nt-bounce { 0%,100%{transform:translateY(0);opacity:.4} 50%{transform:translateY(-4px);opacity:1} }
-        @keyframes nt-slidein { from{opacity:0;transform:translateX(24px)} to{opacity:1;transform:translateX(0)} }
-        @keyframes nt-slideout{ from{opacity:1;transform:translateX(0)} to{opacity:0;transform:translateX(-24px)} }
+        @keyframes nt-bounce   { 0%,100%{transform:translateY(0);opacity:.4} 50%{transform:translateY(-4px);opacity:1} }
+        @keyframes fc-enter    { from{opacity:0;transform:translateX(32px) scale(.96)} to{opacity:1;transform:translateX(0) scale(1)} }
+        @keyframes fc-fly-right{ to{opacity:0;transform:translateX(120%) rotate(8deg) scale(.9)} }
+        @keyframes fc-fly-left { to{opacity:0;transform:translateX(-120%) rotate(-8deg) scale(.9)} }
         .nt-ch:hover { background:#15151f !important; color:#e8e8f0 !important; }
-        .fc-scene { perspective: 1000px; }
-        .fc-card  { position:relative; transform-style:preserve-3d; transition:transform .48s cubic-bezier(.4,0,.2,1); width:100%; height:100%; }
-        .fc-card.flipped { transform: rotateY(180deg); }
-        .fc-face  { position:absolute; inset:0; backface-visibility:hidden; -webkit-backface-visibility:hidden; }
+        .fc-scene { perspective: 1200px; }
+        .fc-card  { position:relative; transform-style:preserve-3d; transition:transform .5s cubic-bezier(.4,0,.2,1); width:100%; height:100%; }
+        .fc-card.flipped { transform: rotateY(180deg) scale(1.02); }
+        .fc-face  { position:absolute; inset:0; backface-visibility:hidden; -webkit-backface-visibility:hidden; border-radius:24px; }
         .fc-back  { transform: rotateY(180deg); }
-        .fc-slide-in  { animation: nt-slidein .22s ease; }
-        .fc-slide-out { animation: nt-slideout .22s ease forwards; }
+        .fc-enter     { animation: fc-enter     .32s cubic-bezier(.2,.7,.2,1) both; }
+        .fc-fly-right { animation: fc-fly-right .28s cubic-bezier(.4,0,1,1) forwards; }
+        .fc-fly-left  { animation: fc-fly-left  .28s cubic-bezier(.4,0,1,1) forwards; }
         @media (prefers-reduced-motion: reduce){ *{animation:none !important; transition:none !important} }
       `}</style>
 
@@ -185,14 +190,25 @@ export default function FlashcardsPage() {
               </div>
             </div>
 
-            {/* Thin progress bar */}
-            <div className="rounded-full overflow-hidden" style={{ height: 3, background: "#1d1d2c" }}>
-              <div className="h-full rounded-full" style={{ width: `${progress}%`, background: "linear-gradient(90deg,#6366f1,#8b5cf6)", transition: "width .4s ease" }} />
+            {/* Thin progress bar with glowing tip */}
+            <div className="rounded-full overflow-hidden relative" style={{ height: 3, background: "#1d1d2c" }}>
+              <div className="h-full rounded-full relative" style={{ width: `${progress}%`, background: "linear-gradient(90deg,#6366f1,#8b5cf6)", transition: "width .5s cubic-bezier(.2,.7,.2,1)" }}>
+                <div style={{ position:"absolute", right:0, top:"50%", transform:"translateY(-50%)", width:6, height:6, borderRadius:"50%", background:"#a5b4fc", boxShadow:"0 0 6px #a5b4fc" }} />
+              </div>
             </div>
 
+            {/* Deck depth — stacked cards behind */}
+            <div className="relative" style={{ height: 260 }}>
+              {cards.length > idx + 2 && (
+                <div className="absolute inset-0 rounded-3xl" style={{ background:"#101017", border:"1px solid #1d1d2c", transform:"rotate(2deg) translateY(6px)", zIndex:0 }} />
+              )}
+              {cards.length > idx + 1 && (
+                <div className="absolute inset-0 rounded-3xl" style={{ background:"#101017", border:"1px solid #1d1d2c", transform:"rotate(1deg) translateY(3px)", zIndex:1 }} />
+              )}
+
             {/* 3D flip card */}
-            <div className={`fc-scene ${leaving ? "fc-slide-out" : "fc-slide-in"}`}
-              style={{ height: 260 }}>
+            <div className={`fc-scene absolute inset-0 ${leaving === "right" ? "fc-fly-right" : leaving === "left" ? "fc-fly-left" : entering ? "fc-enter" : ""}`}
+              style={{ zIndex: 2 }}>
               <div className={`fc-card ${flipped ? "flipped" : ""}`}
                 onClick={() => setFlipped((f) => !f)}
                 style={{ cursor: "pointer", userSelect: "none" }}>
@@ -216,6 +232,7 @@ export default function FlashcardsPage() {
                 </div>
               </div>
             </div>
+            </div>{/* /deck */}
 
             {/* Action buttons */}
             {flipped ? (
