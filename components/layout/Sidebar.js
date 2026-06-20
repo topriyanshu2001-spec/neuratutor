@@ -24,49 +24,77 @@ export default function Sidebar() {
   }
 
   return (
-    <aside className="fixed left-0 top-0 h-screen w-64 flex flex-col z-10"
-      style={{ background:"#13131f", borderRight:"1px solid #2d2d44" }}>
-      <div className="p-6 border-b" style={{ borderColor:"#2d2d44" }}>
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-white"
-            style={{ background:"linear-gradient(135deg,#6366f1,#8b5cf6)" }}>NT</div>
-          <div>
-            <div className="font-bold text-white text-base leading-none">NeuraTutor</div>
-            <div className="text-xs mt-0.5" style={{ color:"#6366f1" }}>NEET Prep AI</div>
+    <>
+      <style>{`
+        .sb-item { transition: background .2s, color .2s, border-color .2s, transform .15s; }
+        .sb-item:hover { background: #15151f !important; color: #e8e8f0 !important; transform: translateX(2px); }
+        .sb-item:active { transform: translateX(1px) scale(0.99); }
+        .sb-signout { transition: background .2s, color .2s; }
+        .sb-signout:hover { background: #15151f !important; color: #a5b4fc !important; }
+        @media(prefers-reduced-motion:reduce){ .sb-item,.sb-signout{ transition:none !important; transform:none !important } }
+      `}</style>
+
+      <aside className="fixed left-0 top-0 h-screen w-64 flex flex-col z-10"
+        style={{ background:"#101017", borderRight:"1px solid #1d1d2c" }}>
+
+        {/* Logo */}
+        <div className="p-5 flex-shrink-0" style={{ borderBottom:"1px solid #1d1d2c" }}>
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center font-black text-white text-sm"
+              style={{ background:"linear-gradient(135deg,#6366f1,#8b5cf6)" }}>NT</div>
+            <div>
+              <div className="font-bold text-sm leading-none" style={{ color:"#e8e8f0" }}>NeuraTutor</div>
+              <div className="text-xs mt-0.5" style={{ color:"#6366f1" }}>NEET Prep AI</div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <nav className="flex-1 p-4 space-y-0.5 overflow-y-auto">
-        {NAV.map((item) => {
-          const active = isActive(item.href);
-          return (
-            <Link key={item.href} href={item.href}
-              className="flex items-center gap-3 px-4 py-2.5 rounded-lg transition-all text-sm font-medium"
-              style={{ background:active?"#6366f115":"transparent", color:active?"#a5b4fc":"#6b7280", borderLeft:`3px solid ${active?"#6366f1":"transparent"}` }}>
-              <span className="w-5 text-center">{item.icon}</span>
-              {item.label}
-            </Link>
-          );
-        })}
-      </nav>
+        {/* Nav */}
+        <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
+          {NAV.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <Link key={item.href} href={item.href}
+                className="sb-item flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium"
+                style={{
+                  background:  active ? "#6366f118" : "transparent",
+                  color:       active ? "#a5b4fc"   : "#7a7a95",
+                  borderLeft:  `3px solid ${active ? "#6366f1" : "transparent"}`,
+                }}>
+                <span className="w-5 text-center text-base">{item.icon}</span>
+                {item.label}
+                {active && (
+                  <span className="ml-auto w-1.5 h-1.5 rounded-full flex-shrink-0"
+                    style={{ background:"#6366f1" }} />
+                )}
+              </Link>
+            );
+          })}
+        </nav>
 
-      <div className="p-4 border-t" style={{ borderColor:"#2d2d44" }}>
-        <div className="flex items-center gap-3 mb-3">
-          <div className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0"
-            style={{ background:"#6366f1" }}>
-            {session?.user?.name?.[0]?.toUpperCase() || "S"}
+        {/* User footer */}
+        <div className="p-4 flex-shrink-0" style={{ borderTop:"1px solid #1d1d2c" }}>
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0 text-white"
+              style={{ background:"linear-gradient(135deg,#6366f1,#8b5cf6)" }}>
+              {session?.user?.name?.[0]?.toUpperCase() || "S"}
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-medium truncate" style={{ color:"#e8e8f0" }}>
+                {session?.user?.name || "Student"}
+              </div>
+              <div className="text-xs truncate" style={{ color:"#7a7a95" }}>
+                {session?.user?.email}
+              </div>
+            </div>
           </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-sm font-medium text-white truncate">{session?.user?.name || "Student"}</div>
-            <div className="text-xs truncate" style={{ color:"#6b7280" }}>{session?.user?.email}</div>
-          </div>
+          <button onClick={() => signOut({ callbackUrl:"/login" })}
+            className="sb-signout w-full text-xs py-2 rounded-xl"
+            style={{ color:"#7a7a95", background:"#0a0a0f", border:"1px solid #1d1d2c" }}>
+            Sign Out
+          </button>
         </div>
-        <button onClick={() => signOut({ callbackUrl:"/login" })}
-          className="w-full text-sm py-2 rounded-lg" style={{ color:"#6b7280", background:"#1a1a2e" }}>
-          Sign Out
-        </button>
-      </div>
-    </aside>
+      </aside>
+    </>
   );
 }

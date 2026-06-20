@@ -30,6 +30,43 @@ body {
 @keyframes nt-fadein  { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
 @keyframes nt-slidein { from { opacity:0; transform:translateX(24px); } to { opacity:1; transform:translateX(0); } }
 
+/* Page transition — replayed by template.js on every navigation */
+@keyframes nt-page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.nt-page { animation: nt-page-in .4s cubic-bezier(.2,.7,.2,1) both; }
+
+/* Skeleton shimmer */
+@keyframes nt-shimmer {
+  0%   { background-position: -800px 0; }
+  100% { background-position: 800px 0; }
+}
+.nt-skeleton {
+  display: block;
+  background: linear-gradient(90deg, #101017 25%, #1d1d2c 50%, #101017 75%);
+  background-size: 800px 100%;
+  animation: nt-shimmer 1.6s ease-in-out infinite;
+}
+
+/* Mind-map node animations */
+@keyframes nt-node-in {
+  from { opacity: 0; transform: scale(0.2); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@keyframes nt-float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-3px); }
+}
+
+/* Subtle ambient grid overlay */
+.nt-grid-bg {
+  background-image:
+    linear-gradient(#6366f108 1px, transparent 1px),
+    linear-gradient(90deg, #6366f108 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
 .fade-in      { animation: fadeIn    0.3s ease forwards; }
 .pulse-glow   { animation: pulse-glow 2s infinite; }
 .nt-fadein    { animation: nt-fadein  0.5s ease both; }
@@ -39,15 +76,15 @@ body {
   transition: transform 0.2s cubic-bezier(.2,.7,.2,1), border-color 0.2s;
   will-change: transform;
 }
-.nt-card-hover:hover { transform: translateY(-2px); filter: brightness(1.04); }
+.nt-card-hover:hover  { transform: translateY(-2px); filter: brightness(1.04); }
 .nt-card-hover:active { transform: translateY(0) scale(0.99); }
 
 /* ── Reduced motion ── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration:   0.01ms !important;
-    animation-iteration-count: 1  !important;
-    transition-duration:  0.01ms !important;
+    animation-duration:        0.01ms !important;
+    animation-iteration-count: 1      !important;
+    transition-duration:       0.01ms !important;
   }
 }
 
