@@ -1,149 +1,255 @@
 "use client";
-import { useState, useEffect } from "react";
-import { NEET_CHAPTERS }       from "@/lib/neet-chapters";
+import { useState } from "react";
+import { NEET_CHAPTERS } from "@/lib/neet-chapters";
 
-const SUBJECTS = ["Biology", "Chemistry", "Physics"];
-const subjectColor = { Biology: "#22c55e", Chemistry: "#f59e0b", Physics: "#3b82f6" };
+const SUBJECTS    = ["Biology", "Chemistry", "Physics"];
+const SUBJ_COLOR  = { Biology: "#22c55e", Chemistry: "#f59e0b", Physics: "#3b82f6" };
+const SUBJ_ICON   = { Biology: "🧬", Chemistry: "⚗️", Physics: "⚡" };
+const TAG_COLOR   = { definition: "#6366f1", formula: "#f59e0b", diagram: "#22c55e", concept: "#3b82f6", exception: "#f87171" };
+const DIFF_COLOR  = { easy: "#22c55e", medium: "#f59e0b", hard: "#f87171" };
 
 export default function FlashcardsPage() {
-  const [subject,  setSubject]  = useState("Biology");
-  const [chapter,  setChapter]  = useState(null);
-  const [cards,    setCards]    = useState([]);
-  const [idx,      setIdx]      = useState(0);
-  const [flipped,  setFlipped]  = useState(false);
-  const [loading,  setLoading]  = useState(false);
-  const [done,     setDone]     = useState(false);
-  const [score,    setScore]    = useState({ know: 0, review: 0 });
+  const [subject, setSubject] = useState("Biology");
+  const [chapter, setChapter] = useState(null);
+  const [cards,   setCards]   = useState([]);
+  const [idx,     setIdx]     = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [done,    setDone]    = useState(false);
+  const [score,   setScore]   = useState({ know: 0, review: 0 });
+  const [leaving, setLeaving] = useState(false); // drives slide-out transition
 
   const chapters = NEET_CHAPTERS[subject]?.chapters || [];
+  const color    = SUBJ_COLOR[subject];
+
+  // ── Logic (unchanged) ────────────────────────────────────────────────────
 
   async function loadCards(ch) {
-    setLoading(true); setCards([]); setIdx(0); setFlipped(false); setDone(false); setScore({ know: 0, review: 0 });
+    setLoading(true); setCards([]); setIdx(0); setFlipped(false);
+    setDone(false); setScore({ know: 0, review: 0 });
     const res  = await fetch(`/api/flashcards/${ch.id}`);
     const data = await res.json();
     setCards(data.cards || []);
     setLoading(false);
   }
 
-  function selectChapter(ch) {
-    setChapter(ch);
-    loadCards(ch);
-  }
+  function selectChapter(ch) { setChapter(ch); loadCards(ch); }
 
   function mark(knew) {
     setScore((s) => ({ ...s, know: s.know + (knew ? 1 : 0), review: s.review + (!knew ? 1 : 0) }));
     if (idx + 1 >= cards.length) { setDone(true); return; }
-    setFlipped(false);
-    setTimeout(() => setIdx((i) => i + 1), 150);
+    // slide-out → flip back → slide-in
+    setLeaving(true);
+    setTimeout(() => {
+      setFlipped(false);
+      setIdx((i) => i + 1);
+      setLeaving(false);
+    }, 220);
   }
 
-  const card   = cards[idx];
-  const tagColor = { definition: "#6366f1", formula: "#f59e0b", diagram: "#22c55e", concept: "#3b82f6", exception: "#f87171" };
+  function restart() {
+    setIdx(0); setFlipped(false); setDone(false);
+    setScore({ know: 0, review: 0 }); setLeaving(false);
+  }
+
+  const card     = cards[idx];
+  const progress = cards.length ? ((idx + 1) / cards.length) * 100 : 0;
 
   return (
-    <div className="flex gap-6 h-[calc(100vh-4rem)]">
-      {/* Left sidebar */}
-      <div className="w-72 flex-shrink-0 flex flex-col gap-4">
-        <div className="flex gap-2">
-          {SUBJECTS.map((s) => (
-            <button key={s} onClick={() => { setSubject(s); setChapter(null); setCards([]); }}
-              className="flex-1 py-2 rounded-lg text-xs font-semibold transition-all"
-              style={{ background: subject === s ? `${subjectColor[s]}20` : "#1a1a2e", color: subject === s ? subjectColor[s] : "#6b7280", border: `1px solid ${subject === s ? subjectColor[s] + "44" : "#2d2d44"}` }}>
-              {s[0]}
-            </button>
-          ))}
+    <div className="flex gap-0" style={{ height: "calc(100vh - 4rem)", margin: "-2rem", width: "calc(100% + 4rem)" }}>
+      <style>{`
+        @keyframes nt-bounce { 0%,100%{transform:translateY(0);opacity:.4} 50%{transform:translateY(-4px);opacity:1} }
+        @keyframes nt-slidein { from{opacity:0;transform:translateX(24px)} to{opacity:1;transform:translateX(0)} }
+        @keyframes nt-slideout{ from{opacity:1;transform:translateX(0)} to{opacity:0;transform:translateX(-24px)} }
+        .nt-ch:hover { background:#15151f !important; color:#e8e8f0 !important; }
+        .fc-scene { perspective: 1000px; }
+        .fc-card  { position:relative; transform-style:preserve-3d; transition:transform .48s cubic-bezier(.4,0,.2,1); width:100%; height:100%; }
+        .fc-card.flipped { transform: rotateY(180deg); }
+        .fc-face  { position:absolute; inset:0; backface-visibility:hidden; -webkit-backface-visibility:hidden; }
+        .fc-back  { transform: rotateY(180deg); }
+        .fc-slide-in  { animation: nt-slidein .22s ease; }
+        .fc-slide-out { animation: nt-slideout .22s ease forwards; }
+        @media (prefers-reduced-motion: reduce){ *{animation:none !important; transition:none !important} }
+      `}</style>
+
+      {/* ── Left sidebar ── */}
+      <div className="flex flex-col flex-shrink-0" style={{ width: 272, background: "#101017", borderRight: "1px solid #1d1d2c" }}>
+
+        {/* Subject tabs */}
+        <div className="flex p-3 gap-1.5 flex-shrink-0" style={{ borderBottom: "1px solid #1d1d2c" }}>
+          {SUBJECTS.map((s) => {
+            const c = SUBJ_COLOR[s]; const active = subject === s;
+            return (
+              <button key={s} onClick={() => { setSubject(s); setChapter(null); setCards([]); }}
+                className="flex-1 py-2 rounded-lg text-xs font-semibold transition-all"
+                style={{ background: active ? `${c}18` : "transparent", color: active ? c : "#7a7a95", border: `1px solid ${active ? c + "44" : "#1d1d2c"}` }}>
+                {SUBJ_ICON[s]}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex-1 overflow-y-auto space-y-1">
-          {chapters.map((ch) => (
-            <button key={ch.id} onClick={() => selectChapter(ch)}
-              className="w-full text-left px-4 py-3 rounded-lg text-sm transition-all"
-              style={{ background: chapter?.id === ch.id ? `${subjectColor[subject]}15` : "transparent", color: chapter?.id === ch.id ? "white" : "#9ca3af", borderLeft: `3px solid ${chapter?.id === ch.id ? subjectColor[subject] : "transparent"}` }}>
-              {ch.name}
-            </button>
-          ))}
+        <div className="px-4 py-2.5 flex-shrink-0">
+          <span className="text-xs font-semibold uppercase tracking-widest" style={{ color }}>{subject}</span>
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          {chapters.map((ch) => {
+            const active = chapter?.id === ch.id;
+            return (
+              <button key={ch.id} onClick={() => selectChapter(ch)}
+                className="nt-ch w-full text-left px-4 py-3 transition-all"
+                style={{ background: active ? `${color}12` : "transparent", borderLeft: `3px solid ${active ? color : "transparent"}`, color: active ? "#e8e8f0" : "#9a9ab5" }}>
+                <div className="text-sm font-medium leading-snug">{ch.name}</div>
+                <div className="text-xs mt-0.5" style={{ color: "#7a7a95" }}>Class {ch.class}</div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Right — flashcard area */}
-      <div className="flex-1 flex flex-col items-center justify-center">
-        {!chapter ? (
-          <div className="text-center" style={{ color: "#4a4a6a" }}>
-            <div className="text-6xl mb-4">🃏</div>
-            <div className="text-lg font-medium">Select a chapter</div>
-          </div>
-        ) : loading ? (
-          <div className="flex items-center gap-3" style={{ color: "#6b7280" }}>
-            <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-            Loading flashcards...
-          </div>
-        ) : done ? (
-          <div className="card text-center max-w-md w-full fade-in">
-            <div className="text-5xl mb-4">🎉</div>
-            <h2 className="text-xl font-bold text-white mb-2">Session Complete!</h2>
-            <div className="flex justify-center gap-8 my-6">
-              <div><div className="text-3xl font-bold" style={{ color: "#22c55e" }}>{score.know}</div><div className="text-sm" style={{ color: "#6b7280" }}>I knew it</div></div>
-              <div><div className="text-3xl font-bold" style={{ color: "#f87171" }}>{score.review}</div><div className="text-sm" style={{ color: "#6b7280" }}>Need review</div></div>
-            </div>
-            <button onClick={() => { setIdx(0); setFlipped(false); setDone(false); setScore({ know: 0, review: 0 }); }}
-              className="btn-primary w-full">
-              Restart
-            </button>
-          </div>
-        ) : card ? (
-          <div className="w-full max-w-xl space-y-6">
-            {/* Progress */}
-            <div className="flex items-center justify-between text-sm mb-2">
-              <span style={{ color: "#6b7280" }}>{idx + 1} / {cards.length}</span>
-              <span className="badge" style={{ background: `${tagColor[card.tag] || "#6366f1"}20`, color: tagColor[card.tag] || "#a5b4fc" }}>{card.tag}</span>
-              <span className={`badge badge-${card.difficulty}`}>{card.difficulty}</span>
-            </div>
-            <div className="progress-bar">
-              <div className="progress-fill" style={{ width: `${((idx + 1) / cards.length) * 100}%` }} />
-            </div>
+      {/* ── Right: flashcard area ── */}
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-8" style={{ background: "#0a0a0f" }}>
 
-            {/* Card */}
-            <div
-              onClick={() => setFlipped(!flipped)}
-              className="cursor-pointer select-none"
-              style={{ minHeight: 240 }}>
-              <div className="card text-center p-8 transition-all fade-in" style={{ minHeight: 240, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", borderColor: flipped ? "#22c55e44" : "#2d2d44" }}>
-                {!flipped ? (
-                  <>
-                    <div className="text-xs font-semibold mb-4" style={{ color: "#6b7280" }}>QUESTION — Tap to reveal</div>
-                    <div className="text-lg font-semibold text-white leading-relaxed">{card.front}</div>
-                  </>
-                ) : (
-                  <>
-                    <div className="text-xs font-semibold mb-4" style={{ color: "#22c55e" }}>ANSWER</div>
-                    <div className="text-base text-white leading-relaxed">{card.back}</div>
-                  </>
+        {!chapter && (
+          <div className="flex flex-col items-center gap-4" style={{ color: "#7a7a95" }}>
+            <div className="w-16 h-16 rounded-2xl flex items-center justify-center text-3xl"
+              style={{ background: "#101017", border: "1px solid #1d1d2c" }}>🃏</div>
+            <div className="text-center">
+              <div className="font-semibold" style={{ color: "#e8e8f0" }}>Select a chapter</div>
+              <div className="text-sm mt-1">Pick any chapter from the list to start</div>
+            </div>
+          </div>
+        )}
+
+        {loading && (
+          <div className="flex items-center gap-2" style={{ color: "#7a7a95" }}>
+            <div className="flex gap-1.5">
+              {[0,150,300].map((d) => (
+                <span key={d} className="w-2 h-2 rounded-full"
+                  style={{ background: "#6366f1", animation: `nt-bounce 1s ${d}ms infinite` }} />
+              ))}
+            </div>
+            <span className="text-sm">Loading flashcards…</span>
+          </div>
+        )}
+
+        {/* Done screen */}
+        {done && (
+          <div className="max-w-sm w-full text-center space-y-6">
+            <div className="rounded-3xl p-8 relative overflow-hidden"
+              style={{ background: "linear-gradient(135deg,#1a1a2e,#12121c)", border: "1px solid #2a2a44" }}>
+              <div style={{ position:"absolute", top:-60, left:"50%", transform:"translateX(-50%)", width:240, height:240, background:"radial-gradient(circle,#6366f125,transparent 60%)", pointerEvents:"none" }} />
+              <div className="text-5xl mb-4 relative">🎉</div>
+              <h2 className="font-black text-xl mb-1 relative" style={{ color: "#e8e8f0" }}>Session Complete!</h2>
+              <p className="text-sm mb-6 relative" style={{ color: "#7a7a95" }}>{chapter?.name}</p>
+              <div className="flex justify-center gap-10 mb-6 relative">
+                <div>
+                  <div className="font-black text-3xl" style={{ color: "#22c55e" }}>{score.know}</div>
+                  <div className="text-xs mt-0.5" style={{ color: "#7a7a95" }}>Know it ✓</div>
+                </div>
+                <div>
+                  <div className="font-black text-3xl" style={{ color: "#f59e0b" }}>{score.review}</div>
+                  <div className="text-xs mt-0.5" style={{ color: "#7a7a95" }}>Review ↻</div>
+                </div>
+              </div>
+              <button onClick={restart}
+                className="w-full py-3 rounded-xl font-semibold text-white text-sm relative"
+                style={{ background: "linear-gradient(135deg,#6366f1,#7c3aed)" }}>
+                Restart Session
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Active card */}
+        {!loading && !done && card && (
+          <div className="w-full max-w-lg space-y-5">
+
+            {/* Progress row */}
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold" style={{ color: "#a5b4fc" }}>{idx + 1} / {cards.length}</span>
+              <div className="flex items-center gap-2">
+                {card.tag && (
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full"
+                    style={{ background: `${TAG_COLOR[card.tag] || "#6366f1"}18`, color: TAG_COLOR[card.tag] || "#a5b4fc", border: `1px solid ${TAG_COLOR[card.tag] || "#6366f1"}30` }}>
+                    {card.tag}
+                  </span>
+                )}
+                {card.difficulty && (
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full"
+                    style={{ background: `${DIFF_COLOR[card.difficulty] || "#6366f1"}18`, color: DIFF_COLOR[card.difficulty] || "#a5b4fc" }}>
+                    {card.difficulty}
+                  </span>
                 )}
               </div>
             </div>
 
+            {/* Thin progress bar */}
+            <div className="rounded-full overflow-hidden" style={{ height: 3, background: "#1d1d2c" }}>
+              <div className="h-full rounded-full" style={{ width: `${progress}%`, background: "linear-gradient(90deg,#6366f1,#8b5cf6)", transition: "width .4s ease" }} />
+            </div>
+
+            {/* 3D flip card */}
+            <div className={`fc-scene ${leaving ? "fc-slide-out" : "fc-slide-in"}`}
+              style={{ height: 260 }}>
+              <div className={`fc-card ${flipped ? "flipped" : ""}`}
+                onClick={() => setFlipped((f) => !f)}
+                style={{ cursor: "pointer", userSelect: "none" }}>
+
+                {/* Front */}
+                <div className="fc-face fc-front flex flex-col items-center justify-center rounded-3xl p-8 text-center"
+                  style={{ background: "linear-gradient(135deg,#101017,#15151f)", border: "1px solid #1d1d2c", boxShadow: "0 8px 40px #6366f110, inset 0 1px 0 #ffffff06" }}>
+                  <div className="text-xs font-semibold uppercase tracking-widest mb-5" style={{ color: "#7a7a95" }}>
+                    Question — tap to reveal
+                  </div>
+                  <div className="font-semibold text-lg leading-relaxed" style={{ color: "#e8e8f0" }}>{card.front}</div>
+                </div>
+
+                {/* Back */}
+                <div className="fc-face fc-back flex flex-col items-center justify-center rounded-3xl p-8 text-center"
+                  style={{ background: "linear-gradient(135deg,#0d1a14,#101017)", border: "1px solid #22c55e33", boxShadow: "0 8px 40px #22c55e0a, inset 0 1px 0 #ffffff06" }}>
+                  <div className="text-xs font-semibold uppercase tracking-widest mb-5" style={{ color: "#22c55e" }}>
+                    Answer
+                  </div>
+                  <div className="text-base leading-relaxed" style={{ color: "#e8e8f0" }}>{card.back}</div>
+                </div>
+              </div>
+            </div>
+
             {/* Action buttons */}
-            {flipped && (
-              <div className="flex gap-4 fade-in">
-                <button onClick={() => mark(false)} className="flex-1 py-3 rounded-xl font-semibold transition-all"
-                  style={{ background: "#f8717120", color: "#f87171", border: "1px solid #f8717144" }}>
-                  ✗ Need Review
+            {flipped ? (
+              <div className="flex gap-3">
+                <button onClick={() => mark(false)}
+                  className="flex-1 py-3.5 rounded-xl font-semibold text-sm transition-all"
+                  style={{ background: "#f59e0b12", color: "#f59e0b", border: "1px solid #f59e0b33" }}>
+                  ↻ Review Again
                 </button>
-                <button onClick={() => mark(true)} className="flex-1 py-3 rounded-xl font-semibold transition-all"
-                  style={{ background: "#22c55e20", color: "#22c55e", border: "1px solid #22c55e44" }}>
-                  ✓ Got It
+                <button onClick={() => mark(true)}
+                  className="flex-1 py-3.5 rounded-xl font-semibold text-sm transition-all"
+                  style={{ background: "#22c55e12", color: "#22c55e", border: "1px solid #22c55e33" }}>
+                  ✓ Know It
                 </button>
               </div>
-            )}
-
-            {!flipped && (
-              <button onClick={() => setFlipped(true)} className="btn-primary w-full">
+            ) : (
+              <button onClick={() => setFlipped(true)}
+                className="w-full py-3.5 rounded-xl font-semibold text-sm text-white transition-all"
+                style={{ background: "linear-gradient(135deg,#6366f1,#7c3aed)" }}>
                 Reveal Answer
               </button>
             )}
+
+            {/* Hint */}
+            <p className="text-xs text-center" style={{ color: "#3a3a5a" }}>
+              Tap the card to flip · then mark how well you know it
+            </p>
           </div>
-        ) : (
-          <div className="card" style={{ color: "#f87171" }}>Flashcards not yet generated for this chapter.</div>
+        )}
+
+        {!loading && !done && chapter && cards.length === 0 && !loading && (
+          <div className="rounded-2xl px-5 py-4 text-sm text-center" style={{ background: "#101017", border: "1px solid #1d1d2c", color: "#f87171" }}>
+            Flashcards not yet generated for this chapter.
+          </div>
         )}
       </div>
     </div>
