@@ -262,7 +262,14 @@ function TestEngine({ testData, onFinish, studentName, studentId }) {
 
   return (
     <div className="flex relative" style={{ height:"calc(100vh - 4rem)", margin:"-2rem", width:"calc(100% + 4rem)" }}>
-      <style>{`@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}`}</style>
+      <style>{`
+        @keyframes nt-q-in     { from{opacity:0;transform:translateX(24px)} to{opacity:1;transform:none} }
+        @keyframes nt-opt-pick { 0%{transform:scale(1)} 40%{transform:scale(1.025)} 100%{transform:scale(1)} }
+        @keyframes nt-timer-pulse { 0%,100%{opacity:1} 50%{opacity:.55} }
+        .nt-q-slide { animation: nt-q-in .28s cubic-bezier(.2,.7,.2,1); }
+        .nt-opt-sel { animation: nt-opt-pick .25s cubic-bezier(.2,.7,.2,1); }
+        @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+      `}</style>
 
       <Watermark studentId={studentId} name={studentName} />
 
@@ -299,9 +306,14 @@ function TestEngine({ testData, onFinish, studentName, studentId }) {
             </span>
           </div>
           <div className="flex items-center gap-3">
-            {/* Timer pill */}
+            {/* Timer pill — pulses when under 1 minute */}
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full font-mono font-bold text-sm"
-              style={{ background:`${timeColor}12`, color:timeColor, border:`1px solid ${timeColor}30` }}>
+              style={{
+                background: `${timeColor}12`,
+                color: timeColor,
+                border: `1px solid ${timeColor}30`,
+                animation: timePct < 8 ? "nt-timer-pulse 1s ease-in-out infinite" : "none",
+              }}>
               ⏱ {fmt(timeLeft)}
             </div>
             <button onClick={() => handleSubmit("manual")} disabled={submitting}
@@ -314,7 +326,7 @@ function TestEngine({ testData, onFinish, studentName, studentId }) {
 
         {/* Question body */}
         <div className="flex-1 overflow-y-auto px-8 py-6 relative z-10">
-          <div className="max-w-2xl">
+          <div key={current} className="nt-q-slide max-w-2xl">
             <div className="text-xs font-semibold uppercase tracking-widest mb-4" style={{ color:"#7a7a95" }}>
               Question {current + 1}
             </div>
@@ -327,7 +339,7 @@ function TestEngine({ testData, onFinish, studentName, studentId }) {
                 return (
                   <button key={opt}
                     onClick={() => setAnswers((a) => ({ ...a, [q.id]:opt }))}
-                    className="w-full text-left px-5 py-4 rounded-2xl transition-all text-sm"
+                    className={`w-full text-left px-5 py-4 rounded-2xl transition-all text-sm ${selected ? "nt-opt-sel" : ""}`}
                     style={{
                       background: selected ? "#6366f118" : "#101017",
                       border:     `1.5px solid ${selected ? "#6366f1" : "#1d1d2c"}`,
@@ -401,19 +413,32 @@ function TestEngine({ testData, onFinish, studentName, studentId }) {
 
 // ── Circular score ring ──────────────────────
 function ScoreRing({ percentage, color }) {
-  const r   = 54;
+  const [displayed, setDisplayed] = useState(0);
+  const r    = 54;
   const circ = 2 * Math.PI * r;
-  const offset = circ * (1 - Math.min(percentage, 100) / 100);
+
+  useEffect(() => {
+    const start = performance.now();
+    const dur   = 1200;
+    function tick(now) {
+      const p = Math.min((now - start) / dur, 1);
+      const e = 1 - Math.pow(1 - p, 3);
+      setDisplayed(percentage * e);
+      if (p < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }, [percentage]);
+
+  const offset = circ * (1 - Math.min(displayed, 100) / 100);
   return (
     <svg width={132} height={132} viewBox="0 0 132 132">
       <circle cx={66} cy={66} r={r} fill="none" stroke="#1d1d2c" strokeWidth={10} />
       <circle cx={66} cy={66} r={r} fill="none" stroke={color} strokeWidth={10}
         strokeDasharray={circ} strokeDashoffset={offset}
-        strokeLinecap="round" transform="rotate(-90 66 66)"
-        style={{ transition:"stroke-dashoffset 1s cubic-bezier(.4,0,.2,1)" }} />
+        strokeLinecap="round" transform="rotate(-90 66 66)" />
       <text x="50%" y="50%" dominantBaseline="middle" textAnchor="middle"
         fill={color} fontSize="22" fontWeight="900" fontFamily="inherit">
-        {Math.round(percentage)}%
+        {Math.round(displayed)}%
       </text>
     </svg>
   );
