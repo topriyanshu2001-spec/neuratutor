@@ -2,8 +2,8 @@
 import { useState, useEffect } from "react";
 
 export default function DevicesPage() {
-  const [devices, setDevices] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [devices,  setDevices]  = useState([]);
+  const [loading,  setLoading]  = useState(true);
   const [removing, setRemoving] = useState(null);
 
   async function loadDevices() {
@@ -19,86 +19,98 @@ export default function DevicesPage() {
     if (!confirm(`Remove your registered ${deviceType === "MOBILE" ? "mobile" : "laptop"}? You will need to log in again on that device.`)) return;
     setRemoving(deviceType);
     await fetch("/api/account/devices", {
-      method:  "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body:    JSON.stringify({ deviceType }),
+      method:"DELETE", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ deviceType }),
     });
     await loadDevices();
     setRemoving(null);
   }
 
-  const deviceIcon = (type) => type === "MOBILE" ? "📱" : "💻";
+  const deviceIcon  = (type) => type === "MOBILE" ? "📱" : "💻";
   const deviceLabel = (type) => type === "MOBILE" ? "Mobile" : "Laptop / Desktop";
 
   return (
-    <div className="max-w-xl space-y-6 fade-in">
+    <div className="max-w-xl space-y-5">
+      <style>{`@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}`}</style>
+
       <div>
-        <h1 className="text-2xl font-bold text-white">My Devices</h1>
-        <p className="text-sm mt-1" style={{ color: "#6b7280" }}>
-          You can have 1 mobile and 1 laptop registered at a time.
-        </p>
+        <h1 className="font-black tracking-tight" style={{ fontSize:"clamp(1.4rem,3vw,2rem)", color:"#e8e8f0" }}>My Devices</h1>
+        <p className="text-sm mt-1" style={{ color:"#7a7a95" }}>1 mobile + 1 laptop registered at a time</p>
       </div>
 
-      {/* Device policy card */}
-      <div className="card" style={{ borderColor: "#6366f144", background: "#6366f108" }}>
-        <div className="text-sm space-y-2" style={{ color: "#a5b4fc" }}>
-          <div className="flex gap-2"><span>📱</span><span>1 mobile device allowed</span></div>
-          <div className="flex gap-2"><span>💻</span><span>1 laptop / desktop allowed</span></div>
-          <div className="flex gap-2"><span>🔒</span><span>Each device type can only be registered once</span></div>
-          <div className="flex gap-2"><span>🔄</span><span>Remove a device to switch to a new one</span></div>
+      {/* Policy card */}
+      <div className="rounded-2xl p-5" style={{ background:"#6366f10e", border:"1px solid #6366f133" }}>
+        <div className="text-xs font-semibold uppercase tracking-widest mb-3" style={{ color:"#6366f1" }}>Device Policy</div>
+        <div className="space-y-2 text-sm" style={{ color:"#a5b4fc" }}>
+          {[["📱","1 mobile device allowed"],["💻","1 laptop / desktop allowed"],["🔒","Each device type can only be registered once"],["🔄","Remove a device to switch to a new one"]].map(([icon,text]) => (
+            <div key={text} className="flex gap-2.5 items-center">
+              <span>{icon}</span><span>{text}</span>
+            </div>
+          ))}
         </div>
       </div>
 
-      {/* Registered devices */}
+      {/* Device list */}
       {loading ? (
-        <div className="text-sm" style={{ color: "#6b7280" }}>Loading...</div>
+        <div className="text-sm" style={{ color:"#7a7a95" }}>Loading…</div>
       ) : devices.length === 0 ? (
-        <div className="card text-center py-8" style={{ color: "#4a4a6a" }}>
+        <div className="rounded-2xl py-12 text-center" style={{ background:"#101017", border:"1px solid #1d1d2c" }}>
           <div className="text-4xl mb-3">📲</div>
-          <div>No devices registered yet.</div>
-          <div className="text-sm mt-1">Devices are registered automatically when you log in.</div>
+          <div className="font-semibold" style={{ color:"#e8e8f0" }}>No devices registered yet</div>
+          <div className="text-sm mt-1" style={{ color:"#7a7a95" }}>Devices are registered automatically when you log in</div>
         </div>
       ) : (
         <div className="space-y-3">
+          {/* Active devices */}
           {devices.map((d) => (
-            <div key={d.id} className="card flex items-center justify-between">
+            <div key={d.id} className="rounded-2xl p-4 flex items-center justify-between gap-4"
+              style={{ background:"#101017", border:"1px solid #1d1d2c" }}>
               <div className="flex items-center gap-4">
-                <div className="text-3xl">{deviceIcon(d.deviceType)}</div>
+                <div className="w-12 h-12 rounded-xl flex items-center justify-center text-2xl flex-shrink-0"
+                  style={{ background:"#6366f112", border:"1px solid #6366f130" }}>
+                  {deviceIcon(d.deviceType)}
+                </div>
                 <div>
-                  <div className="font-semibold text-white">{deviceLabel(d.deviceType)}</div>
-                  <div className="text-sm" style={{ color: "#9ca3af" }}>{d.deviceName}</div>
-                  <div className="text-xs mt-0.5" style={{ color: "#4a4a6a" }}>
+                  <div className="font-semibold text-sm" style={{ color:"#e8e8f0" }}>{deviceLabel(d.deviceType)}</div>
+                  <div className="text-sm mt-0.5" style={{ color:"#9a9ab5" }}>{d.deviceName}</div>
+                  <div className="text-xs mt-0.5" style={{ color:"#3a3a5a" }}>
                     Last active: {new Date(d.lastActiveAt).toLocaleString("en-IN")}
                   </div>
                 </div>
               </div>
-              <button
-                onClick={() => removeDevice(d.deviceType)}
-                disabled={removing === d.deviceType}
-                className="text-sm px-4 py-2 rounded-lg transition-all"
-                style={{ background: "#2d050580", color: "#f87171", border: "1px solid #f8717130" }}>
-                {removing === d.deviceType ? "Removing..." : "Remove"}
+              <button onClick={() => removeDevice(d.deviceType)} disabled={removing === d.deviceType}
+                className="flex-shrink-0 px-4 py-2 rounded-xl text-sm font-semibold transition-all"
+                style={{ background:"#f8717110", color:"#f87171", border:"1px solid #f8717130", opacity:removing===d.deviceType?0.6:1 }}>
+                {removing === d.deviceType ? "Removing…" : "Remove"}
               </button>
             </div>
           ))}
 
           {/* Empty slots */}
-          {["MOBILE","DESKTOP"].filter((t) => !devices.find((d) => d.deviceType === t)).map((t) => (
-            <div key={t} className="card flex items-center gap-4"
-              style={{ borderStyle: "dashed", borderColor: "#2d2d44", opacity: 0.5 }}>
-              <div className="text-3xl">{deviceIcon(t)}</div>
+          {["MOBILE","DESKTOP"].filter((t) => !devices.find((d) => d.deviceType===t)).map((t) => (
+            <div key={t} className="rounded-2xl p-4 flex items-center gap-4"
+              style={{ background:"#101017", border:"1.5px dashed #1d1d2c", opacity:0.5 }}>
+              <div className="w-12 h-12 rounded-xl flex items-center justify-center text-2xl flex-shrink-0"
+                style={{ background:"#0a0a0f", border:"1px solid #1d1d2c" }}>
+                {deviceIcon(t)}
+              </div>
               <div>
-                <div className="font-medium text-white">{deviceLabel(t)}</div>
-                <div className="text-sm" style={{ color: "#4a4a6a" }}>Not registered — log in on your {t === "MOBILE" ? "phone" : "laptop"} to register it</div>
+                <div className="font-medium text-sm" style={{ color:"#e8e8f0" }}>{deviceLabel(t)}</div>
+                <div className="text-xs mt-0.5" style={{ color:"#7a7a95" }}>
+                  Not registered — log in on your {t==="MOBILE"?"phone":"laptop"} to register it
+                </div>
               </div>
             </div>
           ))}
         </div>
       )}
 
-      <div className="card text-sm" style={{ color: "#6b7280" }}>
-        <div className="font-medium text-white mb-1">Changed your device?</div>
-        Remove the old device above, then log in on your new device. If you can&apos;t access your account, contact support.
+      {/* Help card */}
+      <div className="rounded-2xl p-5" style={{ background:"#101017", border:"1px solid #1d1d2c" }}>
+        <div className="text-sm font-semibold mb-1" style={{ color:"#e8e8f0" }}>Changed your device?</div>
+        <div className="text-sm" style={{ color:"#7a7a95" }}>
+          Remove the old device above, then log in on your new device. If you can&apos;t access your account, contact support.
+        </div>
       </div>
     </div>
   );
