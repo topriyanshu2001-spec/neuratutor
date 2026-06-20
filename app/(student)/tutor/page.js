@@ -184,9 +184,15 @@ export default function TutorPage() {
       style={{ height: "calc(100vh - 4rem)", margin: "-2rem", width: "calc(100% + 4rem)", background: "#0a0a0f" }}>
 
       <style>{`
-        @keyframes nt-bounce { 0%,100%{transform:translateY(0);opacity:.4} 50%{transform:translateY(-5px);opacity:1} }
-        @keyframes nt-fadein { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
-        .nt-msg { animation: nt-fadein .25s ease; }
+        @keyframes nt-bounce    { 0%,100%{transform:translateY(0);opacity:.4} 50%{transform:translateY(-5px);opacity:1} }
+        @keyframes nt-from-left { from{opacity:0;transform:translateX(-16px) translateY(4px)} to{opacity:1;transform:none} }
+        @keyframes nt-from-right{ from{opacity:0;transform:translateX(16px) translateY(4px)} to{opacity:1;transform:none} }
+        @keyframes nt-img-pop   { from{opacity:0;transform:scale(.85)} to{opacity:1;transform:scale(1)} }
+        @keyframes nt-shimmer   { 0%{background-position:-400px 0} 100%{background-position:400px 0} }
+        .nt-neura  { animation: nt-from-left  .3s cubic-bezier(.2,.7,.2,1); }
+        .nt-user   { animation: nt-from-right .3s cubic-bezier(.2,.7,.2,1); }
+        .nt-img-in { animation: nt-img-pop .25s cubic-bezier(.34,1.56,.64,1); }
+        .nt-think  { background: linear-gradient(90deg,#101017 25%,#1d1d2c 50%,#101017 75%); background-size:400px 100%; animation:nt-shimmer 1.6s ease-in-out infinite; }
         .nt-send { transition: transform .15s ease, box-shadow .2s ease; }
         .nt-send:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 16px #6366f155; }
         .nt-pill { transition: background .15s, border-color .15s, color .15s; }
@@ -232,7 +238,7 @@ export default function TutorPage() {
       <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5" style={{ background: "#0a0a0f" }}>
 
         {messages.map((msg, i) => (
-          <div key={i} className={`nt-msg flex gap-3 ${msg.role === "user" ? "flex-row-reverse" : ""}`}>
+          <div key={i} className={`flex gap-3 ${msg.role === "user" ? "flex-row-reverse nt-user" : "nt-neura"}`}>
 
             {/* Avatar */}
             {msg.role === "assistant" ? (
@@ -259,7 +265,7 @@ export default function TutorPage() {
                 style={{ background: "#101017", color: "#e8e8f0", border: "1px solid #1d1d2c" }}>
                 {/* Thinking dots — shown while streaming hasn't produced content yet */}
                 {msg.streaming && !msg.content ? (
-                  <div className="flex items-center gap-1.5 py-1">
+                  <div className="nt-think flex items-center gap-1.5 py-1 px-1 rounded-lg">
                     {[0, 150, 300].map((d) => (
                       <span key={d} className="w-1.5 h-1.5 rounded-full"
                         style={{ background: "#6366f1", animation: `nt-bounce 1s ${d}ms infinite ease-in-out` }} />
@@ -286,7 +292,7 @@ export default function TutorPage() {
 
         {/* Image preview */}
         {image && (
-          <div className="flex items-center gap-3 mb-3 px-3 py-2.5 rounded-xl"
+          <div className="flex items-center gap-3 mb-3 px-3 py-2.5 rounded-xl nt-img-in"
             style={{ background: "#0a0a0f", border: "1px solid #1d1d2c" }}>
             <img src={image.preview} alt="" className="w-11 h-11 rounded-lg object-cover flex-shrink-0" />
             <div className="flex-1 min-w-0">
